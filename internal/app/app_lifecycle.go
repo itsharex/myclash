@@ -415,13 +415,17 @@ func (a *App) ready() {
 	a.uiHidden.Store(opts.Hidden)
 	// A minimized window is not painted, so the view heartbeat stops without
 	// anything being wrong. The hang watchdog must know the difference.
-	a.win.OnMinimize(func() { a.uiMinimized.Store(true) })
+	a.win.OnMinimize(func() {
+		a.uiMinimized.Store(true)
+		a.trimIdleMemory("窗口最小化")
+	})
 	a.win.OnRestore(func() {
 		a.uiMinimized.Store(false)
 		a.uiBeat.Store(time.Now().UnixNano())
 	})
 	traceStartup(a.dataDir, "window-created")
 	go a.watchUIHang()
+	go a.watchIdleMemory()
 	a.win.OnClose(func(e *mygo.CloseEvent) {
 		if a.forceQuit.Load() {
 			return
@@ -449,6 +453,7 @@ func (a *App) ready() {
 		}
 		a.uiHidden.Store(true)
 		a.win.Hide()
+		a.trimIdleMemory("窗口隐藏到托盘")
 	})
 	// A destroyed main window can never be shown again. If the platform
 	// destroys it anyway, quit instead of leaving a tray icon with nothing to

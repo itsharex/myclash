@@ -82,9 +82,17 @@ func (s *State) SetStarted(started bool) {
 		s.v.StartedAt = time.Now()
 	}
 	if !started {
+		// A stopped core should not leave its last rule/proxy tables resident:
+		// stopping is exactly when users look at memory and expect it to fall.
 		s.v.Connections = nil
 		s.v.Logs = nil
 		s.v.Up, s.v.Down = 0, 0
+		s.v.Proxies = map[string]Proxy{}
+		s.v.Groups = nil
+		s.v.Rules = nil
+		s.v.History = nil
+		s.v.Version = ""
+		s.v.Memory = 0
 	}
 	s.mu.Unlock()
 }

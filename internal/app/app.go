@@ -136,6 +136,9 @@ type App struct {
 	uiBeat           atomic.Int64
 	uiHidden         atomic.Bool
 	uiMinimized      atomic.Bool
+	// trimPending keeps repeated hide/stop events from queueing several
+	// FreeOSMemory passes at once.
+	trimPending atomic.Bool
 	// quitting is set once the quit sequence has started, so finishShutdown can
 	// tell a real quit (supervised cleanup) from a restart preparation.
 	quitting  atomic.Bool

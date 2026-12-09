@@ -165,6 +165,10 @@ func (a *App) stopCoreAsync() {
 		// stop goroutine waking up late must not switch it off again.
 		if current {
 			a.disableSystemProxyQuietly("内核已停止，已恢复原始系统代理设置")
+			// These maps are read while pages build; drop them on the UI thread
+			// so a stop cannot race a render.
+			a.updateUI(a.releaseCoreCaches)
+			a.trimIdleMemory("内核已停止")
 		}
 		a.invalidate()
 	}()
