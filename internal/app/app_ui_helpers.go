@@ -120,7 +120,13 @@ func (a *App) setBusyError(err error) {
 
 func (a *App) invalidate() {
 	if a.win != nil {
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
+		// One funnel for every state change: publish the snapshot on the UI
+		// thread, then repaint. The store wakes exactly the bindings that read
+		// what changed, so no view runs again and no tree is rebuilt.
+		snap := a.state.View()
+		a.win.Update(func() {
+			a.store.Update(func(v *core.Snapshot) { *v = snap })
+		})
 		a.win.Invalidate()
 	}
 }

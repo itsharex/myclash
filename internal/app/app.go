@@ -39,7 +39,11 @@ type App struct {
 	settings *settings.Store
 	profiles *config.Store
 	state    *core.State
-	dark     bool
+	// store is the UI's single source of state in MyGo 1.0's retained mode:
+	// invalidate publishes a snapshot here once per change, and every view
+	// binding follows the fields it reads. Views never touch state directly.
+	store *ui.Store[core.Snapshot]
+	dark  bool
 
 	host   core.Host
 	client *core.Client

@@ -126,6 +126,7 @@ func Run() error {
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	a := &App{
 		state:      core.NewState(),
+		store:      ui.NewStore(core.Snapshot{}),
 		router:     ui.NewRouter("/overview"),
 		side:       "overview",
 		ctx:        rootCtx,
