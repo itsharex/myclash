@@ -179,9 +179,10 @@ func (a *App) registerHotkeys() {
 	// Quitting must not depend on a profile that may have cleared its hotkeys.
 	register("CmdOrCtrl+Shift+Q", a.quitApp)
 	register("CmdOrCtrl+K", func() {
-		a.paletteOpen = !a.paletteOpen
-		a.paletteQuery = ""
-		a.paletteIndex = 0
+		// 命令面板的开关是界面状态，写信号；这里本来就是 UI 线程回调。
+		a.us.PaletteOpen.Set(!a.us.PaletteOpen.Peek())
+		a.us.PaletteQuery.Set("")
+		a.us.PaletteIndex.Set(0)
 		if a.win != nil {
 			a.uiHidden.Store(false)
 			a.uiBeat.Store(time.Now().UnixNano())

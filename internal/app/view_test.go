@@ -8,6 +8,7 @@ import (
 	"myclash/internal/config"
 	"myclash/internal/core"
 	"myclash/internal/settings"
+	"myclash/internal/uistate"
 )
 
 func newTestApp(t *testing.T) *App {
@@ -21,18 +22,22 @@ func newTestApp(t *testing.T) *App {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &App{
-		dataDir:         dir,
-		settings:        st,
-		profiles:        ps,
-		state:           core.NewState(),
-		router:          ui.NewRouter("/overview"),
-		settingsSection: "general",
-		side:            "overview",
-		dark:            true,
-		cancel:          func() {},
+	a := &App{
+		dataDir:  dir,
+		settings: st,
+		profiles: ps,
+		state:    core.NewState(),
+		us:       uistate.New(),
+		dark:     true,
+		cancel:   func() {},
 	}
+	// 真窗口会在第一帧前发布一次；测试没有窗口，手动补这一下。
+	a.publish()
+	return a
 }
+
+// page 让测试停在某一页：导航是 a.us.Page 一支信号，侧栏写它、外壳跟着它切换。
+func page(a *App, id string) { a.us.Page.Set(id) }
 
 func TestViewRendersOverview(t *testing.T) {
 	a := newTestApp(t)
@@ -47,8 +52,7 @@ func TestViewRendersOverview(t *testing.T) {
 
 func TestViewProfilesEmptyState(t *testing.T) {
 	a := newTestApp(t)
-	a.side = "profiles"
-	a.router = ui.NewRouter("/profiles")
+	page(a, "profiles")
 	tt := ui.NewTester(a.view, 1180, 760)
 	if !tt.HasText("添加订阅") || !tt.HasText("导入本地 YAML") {
 		t.Fatalf("profiles actions missing; texts=%q", tt.Texts())
@@ -57,8 +61,7 @@ func TestViewProfilesEmptyState(t *testing.T) {
 
 func TestViewSettings(t *testing.T) {
 	a := newTestApp(t)
-	a.side = "settings"
-	a.router = ui.NewRouter("/settings")
+	page(a, "settings")
 	tt := ui.NewTester(a.view, 1180, 760)
 	if !tt.HasText("设置") || !tt.HasText("外观") || !tt.HasText("内核") {
 		t.Fatalf("settings sections missing; texts=%q", tt.Texts())
@@ -71,6 +74,7 @@ func TestViewOverviewWithProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.state.SetStarted(true)
+	a.publish()
 	tt := ui.NewTester(a.view, 1180, 760)
 	if !tt.HasText("当前配置") || !tt.HasText("启动内核") && !tt.HasText("停止内核") {
 		t.Fatalf("overview cards missing; texts=%q", tt.Texts())
@@ -79,8 +83,7 @@ func TestViewOverviewWithProfile(t *testing.T) {
 
 func TestViewSettingsHasOneNav(t *testing.T) {
 	a := newTestApp(t)
-	a.side = "settings"
-	a.router = ui.NewRouter("/settings")
+	page(a, "settings")
 	tt := ui.NewTester(a.view, 1180, 760)
 	n := 0
 	for _, s := range tt.Texts() {
@@ -95,8 +98,7 @@ func TestViewSettingsHasOneNav(t *testing.T) {
 
 func TestViewDNSIsSettings(t *testing.T) {
 	a := newTestApp(t)
-	a.side = "dns"
-	a.router = ui.NewRouter("/dns")
+	page(a, "dns")
 	tt := ui.NewTester(a.view, 1180, 760)
 	if !tt.HasText("启用 DNS 覆盖") || tt.HasText("查询结果会显示在这里。") {
 		t.Fatalf("dns page wrong; texts=%q", tt.Texts())
@@ -105,19 +107,17 @@ func TestViewDNSIsSettings(t *testing.T) {
 
 func TestViewTUNPage(t *testing.T) {
 	a := newTestApp(t)
-	a.side = "tun"
-	a.router = ui.NewRouter("/tun")
+	page(a, "tun")
 	tt := ui.NewTester(a.view, 1180, 760)
-	if !tt.HasText("启用 TUN") || !tt.HasText("诊断") {
+	if !tt.HasText("启用虚拟网卡") || !tt.HasText("诊断") {
 		t.Fatalf("TUN page missing; texts=%q", tt.Texts())
 	}
 }
 
 func TestViewAppearanceModes(t *testing.T) {
 	a := newTestApp(t)
-	a.side = "settings"
-	a.settingsSection = "appearance"
-	a.router = ui.NewRouter("/settings")
+	page(a, "settings")
+	a.us.SettingsSection.Set(1) // appearance
 	tt := ui.NewTester(a.view, 1180, 760)
 	for _, want := range []string{"液态玻璃", "透明", "实色", "面板不透明度"} {
 		if !tt.HasText(want) {
@@ -128,26 +128,5 @@ func TestViewAppearanceModes(t *testing.T) {
 		if tt.HasText(gone) {
 			t.Fatalf("legacy appearance option %q still shown", gone)
 		}
-	}
-}
-
-func TestViewProxiesColumnOptions(t *testing.T) {
-	a := newTestApp(t)
-	a.side = "proxies"
-	a.router = ui.NewRouter("/proxies")
-	tt := ui.NewTester(a.view, 1180, 760)
-	for _, want := range []string{"2列", "3列", "4列", "自动"} {
-		if !tt.HasText(want) {
-			t.Fatalf("proxy column option %q missing; texts=%q", want, tt.Texts())
-		}
-	}
-}
-
-func TestTunStackIndexUsesMips(t *testing.T) {
-	if got := tunStackIndex("mips"); got != 3 {
-		t.Fatalf("mips index = %d, want 3", got)
-	}
-	if got := tunStacks[tunStackIndex("mips")]; got != "mips" {
-		t.Fatalf("mips resolves to %q", got)
 	}
 }

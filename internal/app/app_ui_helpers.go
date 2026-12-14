@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"runtime/debug"
 	"strconv"
@@ -8,12 +9,10 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/config"
 	"myclash/internal/core"
 	"myclash/internal/settings"
-	"myclash/internal/ui/acrylic"
 )
 
 // setPage is called on the UI thread whenever the visible navigation target
@@ -21,6 +20,9 @@ import (
 func (a *App) setPage(page string) {
 	a.side = page
 	a.activePage.Store(page)
+	if a.us != nil && a.us.Page.Peek() != page {
+		a.us.Page.Set(page)
+	}
 }
 
 func (a *App) onPage(page string) bool {
@@ -118,15 +120,26 @@ func (a *App) setBusyError(err error) {
 	a.setError(err)
 }
 
+// publish 把应用状态写成界面信号。只在 UI 线程调用：窗口启动时一次，之后每次
+// invalidate 一次。视图只读这些信号，不读互斥字段。
+func (a *App) publish() {
+	a.us.Publish(a.state.View())
+	a.us.PublishSettings(a.settings.Get())
+	profiles := a.profiles.List()
+	if m, ok := a.profiles.CurrentMeta(); ok {
+		a.us.PublishProfiles(profiles, m.Name)
+	} else {
+		a.us.PublishProfiles(profiles, "")
+	}
+	a.us.PublishShell(a.dark, a.cardOpacity(), a.fontFactor())
+	a.publishPageState()
+}
+
+// invalidate 是状态变化的唯一出口：在 UI 线程发布一次，再让窗口重绘。一次
+// 发布只唤醒读到变化字段的绑定，界面树不重建。
 func (a *App) invalidate() {
 	if a.win != nil {
-		// One funnel for every state change: publish the snapshot on the UI
-		// thread, then repaint. The store wakes exactly the bindings that read
-		// what changed, so no view runs again and no tree is rebuilt.
-		snap := a.state.View()
-		a.win.Update(func() {
-			a.store.Update(func(v *core.Snapshot) { *v = snap })
-		})
+		a.win.Update(a.publish)
 		a.win.Invalidate()
 	}
 }
@@ -134,34 +147,6 @@ func (a *App) invalidate() {
 func (a *App) updateUI(fn func()) {
 	if a.win != nil {
 		a.win.Update(fn)
-	}
-}
-
-func (a *App) errorBar(p acrylic.Palette) {
-	a.mu.Lock()
-	msg := a.errMsg
-	status := a.status
-	a.mu.Unlock()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if msg != "" {
-		// TODO(mygo 1.0): .TextColor(p.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(msg).Style(style.TextColor(p.Danger))
-	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if status != "" {
-		// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(status).Style(style.TextColor(p.InkSubtle), style.FontSize(a.fs(12)))
-	}
-}
-
-func (a *App) header(p acrylic.Palette, title, sub string) {
-	// TODO(mygo 1.0): .FontSize(a.fsHead(22)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(title).Style(style.FontSize(a.fsHead(22)), style.FontWeight(style.Bold))
-	if sub != "" {
-		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(sub).Style(style.TextColor(p.InkMuted), style.FontSize(a.fs(12)))
 	}
 }
 
@@ -195,20 +180,6 @@ func presetIndex(v string) int {
 		return 2
 	}
 	return 0
-}
-
-func tunStackIndex(v string) int {
-	switch v {
-	case "system":
-		return 0
-	case "gvisor":
-		return 1
-	case "mixed":
-		return 2
-	case "mips":
-		return 3
-	}
-	return 3
 }
 
 func densityIndex(v string) int {
@@ -259,12 +230,31 @@ func effectiveBlur(preset string) string {
 	return "none"
 }
 
-func (a *App) panel(p acrylic.Palette, opacity float64) ui.Element {
-	return acrylic.Panel(p, opacity)
-}
+// panel is the working card's inner surface: the theme's wash, the theme's
+// radius, a hairline border, and the user's card opacity folded into the fill.
 
-func (a *App) card(p acrylic.Palette, opacity float64) ui.Element {
-	return acrylic.Card(p, opacity)
+// card is the working card itself: the same surface, raised off the ground.
+
+// publishPageState pushes the interface's own state (page, busy, status, error)
+// into a.us. It runs on the UI thread inside invalidate, the only publish path.
+func (a *App) publishPageState() {
+	if a.us == nil {
+		return
+	}
+	a.mu.Lock()
+	busy, status, msg := a.busy, a.status, a.errMsg
+	a.mu.Unlock()
+	if a.us.Busy.Peek() != busy {
+		a.us.Busy.Set(busy)
+	}
+	if a.us.Status.Peek() != status {
+		a.us.Status.Set(status)
+	}
+	if a.us.ErrMsg.Peek() != msg {
+		a.us.ErrMsg.Set(msg)
+	}
+	// 导航的唯一来源是 a.us.Page（侧栏写它、外壳跟着它）。a.side 只是给后台
+	// goroutine 判断“当前在哪一页”的镜像，由 setPage 单向同步，绝不反向覆盖。
 }
 
 func mihomoVersion() string {
@@ -348,57 +338,60 @@ func atoiSafe(v string) int {
 	return n
 }
 
-func (a *App) uiTheme(p acrylic.Palette) *ui.Theme {
-	th := acrylic.Theme(p)
-	s := a.settings.Get()
-	// Sizes are calibrated for a 100% display at 125% Windows scaling (the
-	// common case) — "comfortable" used to be 13.5px and still read as cramped,
-	// which made the density switch feel like "small" vs "smaller".
-	//
-	// Comfortable is the default and the one that must be readable without
-	// touching the zoom slider; compact is for people who want more rows on
-	// screen, and stays legible rather than becoming 11px.
-	if s.UI.Density == "compact" {
-		th.Spacing = 3
-		th.FontSize = 13
-		th.Radius = 6
-	} else {
-		th.Spacing = 5
-		th.FontSize = 15.5
-		th.Radius = 9
+// density reads the published settings: views and their helpers never touch the
+// store or the mutex-guarded fields.
+func (a *App) density() string {
+	if a.us == nil {
+		return ""
 	}
-	// The theme's FontSize is the base for elements that do not set their own
-	// size. Do NOT also multiply it by the user's setting: the pages call fs()
-	// for their own sizes, and scaling both compounded to absurd values (a 14px
-	// body size produced ~200px headings).
-	th.FontSize = 11 * a.fontFactor()
-	// Empty keeps MyGo's system font; a name here must exist on the machine or
-	// the text renderer falls back to its default.
-	if s.UI.FontFamily != "" {
-		th.Font = s.UI.FontFamily
-	}
-	return th
+	return a.us.Settings.Peek().UI.Density
 }
 
 func (a *App) pagePad() float32 {
-	if a.settings.Get().UI.Density == "compact" {
+	if a.density() == "compact" {
 		return 18
 	}
 	return 28
 }
 
-func (a *App) cardPad() float32 {
-	if a.settings.Get().UI.Density == "compact" {
-		return 12
-	}
-	return 18
-}
-
 func (a *App) gap() float32 {
-	if a.settings.Get().UI.Density == "compact" {
+	if a.density() == "compact" {
 		return 10
 	}
 	return 16
+}
+
+// applyAppAppearance hands the appearance setting to the official theme module;
+// the light/dark changes that follow are reported by mygo.Theme.OnUpdated,
+// which republishes them into a.us.Dark.
+func (a *App) applyAppAppearance(theme string) {
+	switch theme {
+	case "light":
+		mygo.Theme.SetSource(mygo.ThemeLight)
+	case "dark":
+		mygo.Theme.SetSource(mygo.ThemeDark)
+	default:
+		mygo.Theme.SetSource(mygo.ThemeSystem)
+	}
+}
+
+// vibrancyFor maps a blur level to the window material MyGo offers.
+func vibrancyFor(blur string) mygo.Vibrancy {
+	switch blur {
+	case "none":
+		return mygo.VibrancyNone
+	case "medium":
+		return mygo.VibrancyPopover
+	case "deep":
+		return mygo.VibrancyAcrylic
+	}
+	return mygo.VibrancySidebar
+}
+
+// hexColor is the CSS colour mygo.WindowOptions takes: what the window shows
+// until the first frame is painted.
+func hexColor(c style.Color) string {
+	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 }
 
 func hasArg(want string) bool {

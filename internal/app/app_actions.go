@@ -17,7 +17,6 @@ import (
 	"myclash/internal/core"
 	"myclash/internal/platform"
 	"myclash/internal/settings"
-	"myclash/internal/ui/acrylic"
 )
 
 func (a *App) applyMode(idx int) {
@@ -124,7 +123,7 @@ func (a *App) saveSettings() {
 		return
 	}
 	s := a.settings.Get()
-	acrylic.SetAppearance(s.UI.Theme)
+	a.applyAppAppearance(s.UI.Theme)
 	if a.win != nil {
 		a.invalidate()
 	}

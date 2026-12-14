@@ -5,11 +5,17 @@ import (
 	"runtime"
 	"strings"
 
-	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/platform"
-	"myclash/internal/ui/acrylic"
+)
+
+// UWP 列表与读取状态只在界面上：装成信号，视图绑定它们，后台回调在 UI 线程写。
+var (
+	uwpQuery  = ui.NewSignal("")
+	uwpApps   = ui.NewSignalFunc([]platform.UWPApp(nil), nil)
+	uwpLoaded = ui.NewSignal(false)
 )
 
 func (a *App) loadUWP() {
@@ -17,106 +23,95 @@ func (a *App) loadUWP() {
 		return
 	}
 	a.uwpBusy = true
+	a.us.UWPBusy.Set(true)
 	go func() {
 		apps, err := platform.ListUWP()
 		a.updateUI(func() {
 			a.uwpBusy = false
-			a.uwpLoaded = true
+			a.us.UWPBusy.Set(false)
 			if err != nil {
 				a.setError(fmt.Errorf("读取 UWP 应用失败: %w", err))
 				return
 			}
-			a.uwpApps = apps
+			uwpApps.Set(apps)
+			uwpLoaded.Set(true)
 		})
 	}()
 }
 
-func (a *App) pageUWP(p acrylic.Palette) {
-	a.header(p, "UWP 回环", "允许 Windows 商店应用通过本机回环访问代理端口")
+func (a *App) pageUWP() {
+	t := a.theme()
+	pageHead(t, "UWP 回环", "允许 Windows 商店应用通过本机回环访问代理端口")
 	if runtime.GOOS != "windows" {
-		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("UWP 回环豁免仅在 Windows 可用。").Style(s.TextColor(p.InkMuted))
+		ui.Text("UWP 回环豁免仅在 Windows 可用。").Style(style.TextColor(t.TextMuted))
 		return
 	}
-	if !a.uwpLoaded && !a.uwpBusy {
-		a.loadUWP()
+	// 第一次进这一页时读一次列表：排队到 UI 线程，不在构建视图时写信号。
+	if !uwpLoaded.Peek() && !a.us.UWPBusy.Peek() {
+		a.updateUI(a.loadUWP)
 	}
-	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		acrylic.SearchField(p, &a.uwpSearch, "搜索软件名、发布者或包名")
+
+	rows := ui.NewMemoFunc(func() []platform.UWPApp {
+		q := strings.ToLower(strings.TrimSpace(uwpQuery.Get()))
+		all := uwpApps.Get()
+		out := make([]platform.UWPApp, 0, len(all))
+		for _, app := range all {
+			label := app.DisplayName
+			if label == "" {
+				label = app.Name
+			}
+			if q == "" || strings.Contains(strings.ToLower(label+" "+app.Name+" "+app.Publisher+" "+app.PackageFullName), q) {
+				out = append(out, app)
+			}
+		}
+		return out
+	}, nil)
+
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.SearchField(uwpQuery).Placeholder("搜索软件名、发布者或包名").Style(style.Width(320))
 		ui.Spacer()
-		if acrylic.Button(p, "刷新", a.uwpBusy).Clicked() {
-			a.uwpLoaded = false
+		ui.Button("刷新").Disabled(func() bool { return a.us.UWPBusy.Get() }).OnClick(func() {
+			uwpLoaded.Set(false)
 			a.loadUWP()
-		}
+		})
 	})
-	// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Text("开启后调用 CheckNetIsolation LoopbackExempt；需要管理员权限，会弹出一次 UAC。").
-		Style(s.FontSize(11), s.TextColor(p.InkSubtle))
-	a.errorBar(p)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if a.uwpBusy && !a.uwpLoaded {
-		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("正在读取已安装的 UWP 应用…").Style(s.TextColor(p.InkMuted))
-		return
-	}
-	q := strings.ToLower(strings.TrimSpace(a.uwpSearch))
-	var rows []platform.UWPApp
-	for _, app := range a.uwpApps {
-		label := app.DisplayName
-		if label == "" {
-			label = app.Name
-		}
-		if q == "" || strings.Contains(strings.ToLower(label+" "+app.Name+" "+app.Publisher+" "+app.PackageFullName), q) {
-			rows = append(rows, app)
-		}
-	}
-	if len(rows) == 0 {
-		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("没有匹配的 UWP 应用。").Style(s.TextColor(p.InkMuted))
-		return
-	}
-	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Textf("%d 个应用", len(rows)).Style(s.FontSize(a.fs(11)), s.TextColor(p.InkSubtle))
-		ui.Spacer()
-		if acrylic.Button(p, "全部允许回环", a.uwpBusy || len(rows) == 0).Clicked() {
-			a.setUWPLoopbackMany(rows, true)
-		}
-		if acrylic.Button(p, "全部移除", a.uwpBusy || len(rows) == 0).Clicked() {
-			a.setUWPLoopbackMany(rows, false)
-		}
+		Style(style.FontSize(bodyPx(t, 11)), style.TextColor(t.TextMuted))
+	errorLine(t, func() string { return a.us.ErrMsg.Get() })
+	ui.Show(func() bool { return a.us.UWPBusy.Get() && !uwpLoaded.Get() }, func() {
+		ui.Text("正在读取已安装的 UWP 应用…").Style(style.TextColor(t.TextMuted))
 	})
-	ui.Column().Style(s.Height(520), s.Background(s.Transparent), s.Radius(8), s.Padding(10), s.Overflow(s.Clip)).Children(func() {
-		// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-		ui.List(&a.uwpList, len(rows), func(i int) {
-			app := rows[i]
-			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-				ui.Column().Style(s.Gap(2), s.Grow(1)).Children(func() {
+	ui.Show(func() bool { return uwpLoaded.Get() && len(rows.Get()) == 0 }, func() {
+		ui.Text("没有匹配的 UWP 应用。").Style(style.TextColor(t.TextMuted))
+	})
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Text(func() string { return fmt.Sprintf("%d 个应用", len(rows.Get())) }).
+			Style(style.FontSize(bodyPx(t, 11)), style.TextColor(t.TextMuted))
+		ui.Spacer()
+		ui.Button("全部允许").OnClick(func() { a.setUWPLoopbackMany(rows.Get(), true) })
+		ui.Button("全部移除").OnClick(func() { a.setUWPLoopbackMany(rows.Get(), false) })
+	})
+	ui.Column().Style(style.Height(520), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
+		ui.List(rows, func(app platform.UWPApp) string { return app.PackageFullName }, func(app platform.UWPApp, row ui.ListRow) {
+			ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+				ui.Column().Style(style.Gap(2), style.Grow(1)).Children(func() {
 					label := app.DisplayName
 					if label == "" {
 						label = app.Name
 					}
-					// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(label).Style(s.FontSize(a.fs(12)), s.FontWeight(s.Bold), s.SingleLine(true))
+					ui.Text(label).Style(style.FontSize(bodyPx(t, 12)), style.FontWeight(style.Bold), style.SingleLine(true))
 					if app.Publisher != "" {
-						// TODO(mygo 1.0): .FontSize(a.fs(10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(app.Publisher).Style(s.FontSize(a.fs(10)), s.TextColor(p.InkSubtle), s.SingleLine(true))
+						ui.Text(app.Publisher).Style(style.FontSize(bodyPx(t, 10)), style.TextColor(t.TextMuted), style.SingleLine(true))
 					}
-					// TODO(mygo 1.0): .FontSize(a.fs(9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(p.InkTertiary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(app.PackageFullName).Style(s.FontSize(a.fs(9)), s.TextColor(p.InkTertiary), s.SingleLine(true))
+					ui.Text(app.PackageFullName).Style(style.FontSize(bodyPx(t, 9)), style.TextColor(t.TextMuted.Alpha(0.7)), style.SingleLine(true))
 				})
 				if app.Loopback {
-					if acrylic.Button(p, "移除回环", false).Clicked() {
-						a.setUWPLoopback(app, false)
-					}
-				} else if acrylic.Button(p, "允许回环", false).Clicked() {
-					a.setUWPLoopback(app, true)
+					ui.Button("移除回环").OnClick(func() { a.setUWPLoopback(app, false) })
+				} else {
+					ui.Button("允许回环").OnClick(func() { a.setUWPLoopback(app, true) })
 				}
 			})
-		}).Style(s.Grow(1))
+		}).Label("UWP 应用")
 	})
 }
 

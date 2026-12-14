@@ -4,310 +4,472 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
-	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/core"
-	"myclash/internal/ui/acrylic"
 )
 
-// pageProxies shows every group as a panel and every member as a compact
-// card. A card selects the node; the group header tests or sorts the whole
-// group instead of making the user click each member.
-func (a *App) pageProxies(p acrylic.Palette) {
-	s := a.state.View()
-	opacity := a.cardOpacity()
-	ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
-		ui.Column().Style(style.Gap(2)).Children(func() {
-			// TODO(mygo 1.0): .FontSize(a.fsHead(24)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text("代理").Style(style.FontSize(a.fsHead(24)), style.FontWeight(style.Bold))
-			// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Textf("%d 个代理组 · 点击节点卡片切换", len(s.Groups)).Style(style.FontSize(a.fs(12)), style.TextColor(p.InkSubtle))
-		})
-		ui.Spacer()
-		acrylic.SearchField(p, &a.proxySearch, "搜索组或节点")
-		sortSeg := acrylic.SegmentedText(p, &a.proxySortIdx, "名称", "延迟", "测速")
-		_ = sortSeg
-		colSeg := acrylic.SegmentedText(p, &a.proxyColsIdx, "2列", "3列", "4列", "自动")
-		_ = colSeg
-		if acrylic.Button(p, "刷新", false).Clicked() {
-			a.refreshProxies()
-		}
-		if acrylic.Button(p, "定位当前", false).Clicked() {
-			if group, _, ok := a.currentNode(s); ok {
-				a.proxyExpanded[group] = true
-				a.scrollProxyGroup = group
-				a.invalidate()
+// proxyRow 是左栏的一行：一个代理组（Name 为空），或该组里展开的一个节点。
+type proxyRow struct {
+	Group string
+	Name  string
+}
+
+// key 是一行的身份。节点用它所在的组限定：同一个节点可以同时出现在多个组
+// 里，只用名字会让 ui.List 拿到重复的 key。
+func (r proxyRow) key() string {
+	if r.Name == "" {
+		return r.Group
+	}
+	return r.Group + "/" + r.Name
+}
+
+// proxyRowOf 把 key 拆回一行。
+func proxyRowOf(key string) proxyRow {
+	if i := strings.IndexByte(key, '/'); i >= 0 {
+		return proxyRow{Group: key[:i], Name: key[i+1:]}
+	}
+	return proxyRow{Group: key}
+}
+
+// 左栏的选中集合与详情栏跟着的那一行。选中集合是 ui.List 的 SelectMany 目
+// 标；焦点是「最后一次激活」，详情栏读它，免得详情随多选的第一个键乱跳。
+var (
+	proxySel   = ui.NewSet[string]()
+	proxyFocus = ui.NewSignal("")
+	proxySort  = ui.NewSignal(0) // 0 名称，1 延迟
+)
+
+// 延迟、测速、TUN 探测结果都写在 App 的互斥字段里（app_proxy_ops.go 的
+// a.delays、speed.go 的 a.speeds、tun_probe.go 的快照），uistate 只发布了组
+// 与节点集合、内核与设置，没有对应信号。这一支心跳就是它们的发布通道：只在
+// 读它的页面可见时推进，绑定这些值的文本随之重算。等 uistate 补上对应信号，
+// 删掉它就是。
+var (
+	livePulse     = ui.NewSignal(uint64(0))
+	livePulseOnce sync.Once
+)
+
+func (a *App) startLivePulse() {
+	livePulseOnce.Do(func() {
+		go func() {
+			t := time.NewTicker(time.Second)
+			defer t.Stop()
+			for range t.C {
+				if !a.onPage("proxies") && !a.onPage("tun") {
+					continue
+				}
+				a.updateUI(func() { livePulse.Set(livePulse.Peek() + 1) })
 			}
-		}
-		if acrylic.Button(p, "全部测延迟", false).Clicked() {
-			for _, group := range proxyGroups(s) {
-				a.testGroupDelay(group)
-			}
-		}
+		}()
 	})
-	a.errorBar(p)
+}
 
-	groups := proxyGroups(s)
-	if a.proxyLastSearch != a.proxySearch {
-		a.proxyLastSearch = a.proxySearch
-		if a.proxySearch != "" {
-			for _, g := range groups {
-				a.proxyExpanded[g] = true
-			}
-		}
-	}
-	if a.proxySearch != "" {
-		q := strings.ToLower(a.proxySearch)
-		filtered := make([]string, 0, len(groups))
-		for _, g := range groups {
-			proxy := s.Proxies[g]
-			match := strings.Contains(strings.ToLower(g), q) || strings.Contains(strings.ToLower(proxy.Now), q)
-			if !match {
-				for _, member := range proxy.All {
-					if strings.Contains(strings.ToLower(member), q) {
-						match = true
-						break
-					}
-				}
-			}
-			if match {
-				filtered = append(filtered, g)
-			}
-		}
-		groups = filtered
-	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if len(groups) == 0 {
-		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("没有匹配的代理组。启动内核并载入包含 proxies 的配置后显示。").Style(style.TextColor(p.InkMuted))
-		return
-	}
+// pageProxies 是代理页：左栏组与节点，右栏选中项的详情。视图只跑一次，名字、
+// 延迟、当前节点都是绑定。
+func (a *App) pageProxies() {
+	t := a.theme()
+	a.startLivePulse()
 
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	for _, group := range groups {
-		g := s.Proxies[group]
-		expanded := a.proxyExpanded[group]
-		// TODO(mygo 1.0): .Padding(a.cardPad()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		card := a.panel(p, opacity).Style(style.Padding(a.cardPad()))
-		if a.scrollProxyGroup == group {
-			a.scrollProxyGroup = ""
-			card = card.ScrollIntoView(ui.ScrollIntoViewOptions{Align: style.Center, Animation: &ui.Smooth})
-		}
-		card.Children(func() {
-			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
-				label := "展开"
-				if expanded {
-					label = "收起"
-				}
-				if acrylic.Button(p, label, false).Clicked() {
-					a.proxyExpanded[group] = !expanded
-				}
-				// TODO(mygo 1.0): .FontSize(a.fs(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(group).Style(style.FontSize(a.fs(15)), style.FontWeight(style.Bold), style.SingleLine(true))
-				acrylic.Chip(p, g.Type, p.InkSubtle)
-				acrylic.Chip(p, fmt.Sprintf("%d 节点", len(g.All)), p.InkSubtle)
-				ui.Spacer()
-				// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("当前 "+g.Now).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkMuted), style.SingleLine(true))
-				if acrylic.Button(p, "统一测延迟", false).Clicked() {
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2)).Children(func() {
+				ui.Text("代理").Style(s.FontSize(a.fsHead(24)), s.FontWeight(s.Bold), s.TextColor(t.Text))
+				ui.Text(func() string {
+					return fmt.Sprintf("%d 个代理组 · 在左侧选择节点", len(a.us.Groups.Get()))
+				}).Style(s.FontSize(a.fs(12)), s.TextColor(t.TextMuted))
+			})
+			ui.Spacer()
+			ui.SearchField(a.us.ProxySearch).Placeholder("搜索组或节点").Style(s.Width(220))
+			a.proxySortSeg()
+			ui.Button("刷新").OnClick(func() { a.refreshProxies() })
+			ui.Button("全部测延迟").OnClick(func() {
+				for _, group := range a.us.Groups.Peek() {
 					a.testGroupDelay(group)
 				}
-				if acrylic.Button(p, "统一测速", false).Clicked() {
-					a.testGroupSpeed(group)
-				}
 			})
-			if !expanded {
+			ui.Button("展开当前").OnClick(func() { a.revealCurrentProxy() })
+		})
+
+		ui.Show(func() bool { return a.us.ErrMsg.Get() != "" }, func() {
+			ui.Text(func() string { return a.us.ErrMsg.Get() }).
+				Style(s.FontSize(a.fs(12)), s.TextColor(t.Danger))
+		})
+
+		ui.Row().Style(s.Gap(12), s.Align(s.Stretch), s.Grow(1), s.MinHeight(320)).Children(func() {
+			a.proxyList(t)
+			a.proxyDetail(t)
+		})
+	})
+}
+
+// proxySortSeg 是排序切换：它只写 proxySort，左栏的 memo 读它重建行。
+func (a *App) proxySortSeg() {
+	ui.Segmented(proxySort, "名称", "延迟")
+}
+
+// proxyList 是左栏：组一行，展开的组下面跟它的节点。
+func (a *App) proxyList(t *ui.Theme) {
+	rows := ui.NewMemoFunc(a.proxyRows, sameProxyRows)
+	ui.Column().Style(s.Width(300), s.Height(s.Fill), s.Padding(6), s.Gap(4),
+		s.Radius(t.Radius), s.Background(t.Surface), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
+		ui.Text("组与节点").Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.Padding(2, 6))
+
+		list := ui.List(rows, func(r proxyRow) string { return r.key() }, a.proxyRow(t))
+		list.SelectMany(proxySel)
+		list.RowHeight(32)
+		list.OnActivate(func(r proxyRow) { a.activateProxyRow(r) })
+		list.Style(s.Grow(1))
+
+		ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
+			ui.Text("没有匹配的组或节点。").Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.Padding(4, 6))
+		})
+	})
+}
+
+// proxyRows 折出左栏的行：搜索命中的组被展开，其余跟随 a.us.ProxyExpanded。
+func (a *App) proxyRows() []proxyRow {
+	q := strings.ToLower(strings.TrimSpace(a.us.ProxySearch.Get()))
+	expanded := a.us.ProxyExpanded.Get()
+	proxies := a.us.Proxies.Get()
+	groups := a.us.Groups.Get()
+	byDelay := proxySort.Get() == 1
+	if byDelay {
+		// 只有按延迟排序时才需要跟着探测结果重建行；按名字排的行不受影响，
+		// 不必每秒重算一遍列表。
+		livePulse.Get()
+	}
+
+	out := make([]proxyRow, 0, len(groups))
+	for _, group := range groups {
+		proxy, ok := proxies[group]
+		if !ok || !proxyGroupMatches(group, proxy, q) {
+			continue
+		}
+		out = append(out, proxyRow{Group: group})
+		// 搜索时全部展开：命中一个节点却看不见它没有用。
+		if q == "" && !expanded[group] {
+			continue
+		}
+		members := make([]string, 0, len(proxy.All))
+		for _, name := range proxy.All {
+			if q != "" && !strings.Contains(strings.ToLower(name), q) {
+				continue
+			}
+			members = append(members, name)
+		}
+		if byDelay {
+			sort.SliceStable(members, func(i, j int) bool {
+				mi, iok := a.delayFor(members[i])
+				mj, jok := a.delayFor(members[j])
+				switch {
+				case iok != jok:
+					return iok
+				case iok && mi != mj:
+					return mi < mj
+				}
+				return members[i] < members[j]
+			})
+		} else {
+			sort.Strings(members)
+		}
+		for _, name := range members {
+			out = append(out, proxyRow{Group: group, Name: name})
+		}
+	}
+	return out
+}
+
+func proxyGroupMatches(group string, proxy core.Proxy, q string) bool {
+	if q == "" {
+		return true
+	}
+	if strings.Contains(strings.ToLower(group), q) || strings.Contains(strings.ToLower(proxy.Now), q) {
+		return true
+	}
+	for _, name := range proxy.All {
+		if strings.Contains(strings.ToLower(name), q) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameProxyRows(a, b []proxyRow) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// proxyRow 是行的渲染函数。行只造一次，行里的值都是绑定。
+func (a *App) proxyRow(t *ui.Theme) func(proxyRow, ui.ListRow) {
+	return func(r proxyRow, _ ui.ListRow) {
+		if r.Name == "" {
+			a.proxyGroupRow(t, r.Group)
+			return
+		}
+		a.proxyNodeRow(t, r)
+	}
+}
+
+func (a *App) proxyGroupRow(t *ui.Theme, group string) {
+	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 6)).Children(func() {
+		ui.Show(func() bool { return a.us.ProxyExpanded.Peek()[group] },
+			func() {
+				ui.Text("▾").Style(s.FontSize(a.fs(10)), s.TextColor(t.TextMuted))
+			},
+			func() {
+				ui.Text("▸").Style(s.FontSize(a.fs(10)), s.TextColor(t.TextMuted))
+			})
+		ui.Text(group).Style(s.FontSize(a.fs(12)), s.FontWeight(s.Bold), s.TextColor(t.Text), s.SingleLine(true))
+		ui.Spacer()
+		ui.Text(func() string {
+			livePulse.Get()
+			proxy, ok := a.us.Proxies.Peek()[group]
+			if !ok {
+				return ""
+			}
+			return proxy.Now
+		}).Style(s.FontSize(a.fs(10)), s.TextColor(t.TextMuted), s.SingleLine(true))
+	})
+}
+
+func (a *App) proxyNodeRow(t *ui.Theme, r proxyRow) {
+	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 18)).Children(func() {
+		ui.Text(r.Name).Style(s.FontSize(a.fs(11)), s.SingleLine(true), s.TextColor(func() s.Color {
+			livePulse.Get()
+			if a.proxyIsCurrent(r) {
+				return t.Accent
+			}
+			return t.Text
+		}))
+		ui.Spacer()
+		ui.Text(func() string {
+			livePulse.Get()
+			return a.proxyDelayText(r.Name)
+		}).Style(s.FontSize(a.fs(10)), s.TextColor(func() s.Color {
+			livePulse.Get()
+			return a.proxyDelayColor(t, r.Name)
+		}))
+	})
+}
+
+// proxyIsCurrent 说某行是不是它组里正在用的节点。调用者负责读一次心跳，让它
+// 在选择变化后重算。
+func (a *App) proxyIsCurrent(r proxyRow) bool {
+	proxy, ok := a.us.Proxies.Peek()[r.Group]
+	return ok && proxy.Now == r.Name
+}
+
+// **activateProxyRow** 是行的动作：选中它；组还顺带展开/收起。
+func (a *App) activateProxyRow(r proxyRow) {
+	proxyFocus.Set(r.key())
+	proxySel.Replace(r.key())
+	if r.Name == "" {
+		a.toggleProxyGroup(r.Group)
+	}
+}
+
+// toggleProxyGroup 改的是「展开」的键集合：a.us.ProxyExpanded 按键集合判断相
+// 等，原位改 bool 不会通知任何绑定。
+func (a *App) toggleProxyGroup(group string) {
+	next := make(map[string]bool, len(a.us.ProxyExpanded.Peek())+1)
+	for name := range a.us.ProxyExpanded.Peek() {
+		if name != group {
+			next[name] = true
+		}
+	}
+	if !a.us.ProxyExpanded.Peek()[group] {
+		next[group] = true
+	}
+	a.us.ProxyExpanded.Set(next)
+}
+
+// revealCurrentProxy 展开当前选中项所在的组，列表跟着选中项滚动。
+func (a *App) revealCurrentProxy() {
+	key := proxyFocus.Peek()
+	if key == "" {
+		keys := proxySel.PeekKeys()
+		if len(keys) == 0 {
+			return
+		}
+		key = keys[0]
+	}
+	r := proxyRowOf(key)
+	next := make(map[string]bool, len(a.us.ProxyExpanded.Peek())+1)
+	for name := range a.us.ProxyExpanded.Peek() {
+		next[name] = true
+	}
+	next[r.Group] = true
+	a.us.ProxyExpanded.Set(next)
+}
+
+// proxyDetail 是右栏：选中行的详情。行的种类会变，所以用 ui.Dynamic 重跑。
+func (a *App) proxyDetail(t *ui.Theme) {
+	ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Padding(14), s.Gap(10),
+		s.Radius(t.Radius), s.Background(t.Surface), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
+		ui.Dynamic(func() {
+			r := a.proxySelected()
+			if r.Name == "" {
+				a.proxyGroupDetail(t, r.Group)
 				return
 			}
-			members := sortedMembers(a, s, group, a.proxySortIdx)
-			limit := len(members)
-			if limit > 60 {
-				limit = 60
+			a.proxyNodeDetail(t, r)
+		})
+	})
+}
+
+// proxySelected 是详情栏要看的那一行：焦点优先，没有焦点时取选中集合里的第一
+// 个键。
+func (a *App) proxySelected() proxyRow {
+	livePulse.Get()
+	if key := proxyFocus.Get(); key != "" {
+		return proxyRowOf(key)
+	}
+	keys := proxySel.Keys()
+	if len(keys) == 0 {
+		return proxyRow{}
+	}
+	return proxyRowOf(keys[0])
+}
+
+func (a *App) proxyGroupDetail(t *ui.Theme, group string) {
+	if group == "" {
+		ui.Text("从左侧选择代理组或节点。").Style(s.FontSize(a.fs(12)), s.TextColor(t.TextMuted))
+		return
+	}
+	ui.Column().Style(s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(group).Style(s.FontSize(a.fsHead(18)), s.FontWeight(s.Bold), s.TextColor(t.Text))
+			ui.Text(func() string {
+				proxy, ok := a.us.Proxies.Peek()[group]
+				if !ok {
+					return ""
+				}
+				return proxy.Type
+			}).Style(s.FontSize(a.fs(10)), s.TextColor(t.TextMuted), s.Padding(2, 6),
+				s.Background(t.SurfaceHover), s.Radius(6))
+		})
+		ui.Text(func() string {
+			livePulse.Get()
+			proxy, ok := a.us.Proxies.Peek()[group]
+			if !ok {
+				return "这个组不在当前配置里"
 			}
-			// TODO(mygo 1.0): .Columns(a.proxyColumns()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Columns(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Columns(style.Repeat(a.proxyColumns(), style.Fr(1))), style.Gap(8)).Children(func() {
-				for _, member := range members[:limit] {
-					a.proxyNodeCard(p, s, group, member, member == g.Now)
+			return fmt.Sprintf("当前节点：%s · %d 个节点", proxy.Now, len(proxy.All))
+		}).Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted))
+		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+			ui.Button("测延迟").OnClick(func() { a.testGroupDelay(group) })
+			ui.Button("测速当前节点").OnClick(func() {
+				proxy, ok := a.us.Proxies.Peek()[group]
+				if ok && proxy.Now != "" {
+					a.testSpeed(group, proxy.Now)
 				}
 			})
-			if len(members) > limit {
-				// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Textf("另有 %d 个节点未显示", len(members)-limit).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
-			}
-		})
-	}
-}
-
-func (a *App) proxyNodeCard(p acrylic.Palette, s core.Snapshot, group, member string, current bool) {
-	c := ui.Current()
-	info := s.Proxies[member]
-	t := c.Theme()
-	// TODO(mygo 1.0): .Padding(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(p.WashChip) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	node := ui.Column().Style(style.Width(style.Fill), style.MinHeight(104), style.Padding(t.Space(3)), style.Gap(4), style.Radius(10), style.Background(p.WashChip), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Cursor(style.CursorPointer))
-	if current {
-		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		node.Background(p.Selection).Border(1, p.Accent)
-	}
-	node.Children(func() {
-		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(member).Style(style.FontSize(a.fs(12)), style.FontWeight(style.Bold), style.SingleLine(true), style.Grow(1))
-			if current {
-				acrylic.Chip(p, "当前", p.Success)
-			}
-		})
-		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-			typ := info.Type
-			if typ == "" {
-				typ = "节点"
-			}
-			// TODO(mygo 1.0): .FontSize(a.fs(10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(typ).Style(style.FontSize(a.fs(10)), style.TextColor(p.InkSubtle), style.SingleLine(true))
-		})
-		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if ms, ok := a.delayFor(member); ok {
-				color := p.Success
-				switch {
-				case ms >= 500:
-					color = p.Danger
-				case ms >= 200:
-					color = p.Warning
-				}
-				// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Textf("%d ms", ms).Style(style.FontSize(a.fs(12)), style.FontWeight(style.Bold), style.TextColor(color))
-			} else if msg, ok := a.delayErrFor(member); ok {
-				// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(msg).Style(style.FontSize(a.fs(11)), style.TextColor(p.Danger), style.SingleLine(true))
-			} else {
-				// TODO(mygo 1.0): .FontSize(a.fs(10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("未测延迟").Style(style.FontSize(a.fs(10)), style.TextColor(p.InkSubtle))
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if mbps, ok := a.speedFor(member); ok {
-				// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.Success) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Textf("%.1f Mbps", mbps).Style(style.FontSize(a.fs(12)), style.FontWeight(style.Bold), style.TextColor(p.Success))
-			} else if msg, ok := a.speedErrFor(member); ok {
-				// TODO(mygo 1.0): .FontSize(a.fs(10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(msg).Style(style.FontSize(a.fs(10)), style.TextColor(p.Danger), style.SingleLine(true))
-			}
-		})
-		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-			if acrylic.Button(p, "延迟", false).Clicked() {
-				a.testDelay(member)
-			}
-			if acrylic.Button(p, "测速", false).Clicked() {
-				a.testSpeed(group, member)
-			}
-			ui.Spacer()
-			if !current {
-				if acrylic.Button(p, "切换", false).Clicked() {
-					a.selectProxy(group, member)
-				}
-			}
+			ui.Button("展开/收起").OnClick(func() { a.toggleProxyGroup(group) })
 		})
 	})
-	node.OnClick(func() {
-		if current {
-			a.focusProxy(group, member)
-		} else {
-			a.selectProxy(group, member)
-		}
+}
+
+func (a *App) proxyNodeDetail(t *ui.Theme, r proxyRow) {
+	ui.Column().Style(s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(r.Name).Style(s.FontSize(a.fsHead(18)), s.FontWeight(s.Bold), s.TextColor(t.Text), s.SingleLine(true))
+			ui.Show(func() bool {
+				livePulse.Get()
+				return a.proxyIsCurrent(r)
+			}, func() {
+				ui.Text("使用中").Style(s.FontSize(a.fs(10)), s.TextColor(t.AccentText), s.Padding(2, 6),
+					s.Background(t.Accent), s.Radius(6))
+			})
+		})
+		ui.Text(func() string {
+			proxy, ok := a.us.Proxies.Peek()[r.Group]
+			if !ok {
+				return r.Group
+			}
+			kind := proxy.Type
+			if kind == "" {
+				kind = "代理组"
+			}
+			return fmt.Sprintf("%s · %s", r.Group, kind)
+		}).Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted))
+
+		ui.Row().Style(s.Gap(18), s.Wrap(true)).Children(func() {
+			a.proxyStat(t, "延迟", func() string {
+				livePulse.Get()
+				return a.proxyDelayText(r.Name)
+			}, func() s.Color {
+				livePulse.Get()
+				return a.proxyDelayColor(t, r.Name)
+			})
+			a.proxyStat(t, "测速", func() string {
+				livePulse.Get()
+				return a.proxySpeedText(r.Name)
+			}, func() s.Color {
+				livePulse.Get()
+				return t.Text
+			})
+		})
+
+		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+			ui.Button("使用此节点").OnClick(func() { a.selectProxy(r.Group, r.Name) })
+			ui.Button("测延迟").OnClick(func() { a.testDelay(r.Name) })
+			ui.Button("测速").OnClick(func() { a.testSpeed(r.Group, r.Name) })
+		})
 	})
 }
 
-func proxyGroups(s core.Snapshot) []string {
-	groups := append([]string(nil), s.Groups...)
-	sort.Strings(groups)
-	return groups
+// proxyStat 是一格「标题 + 绑定值」。
+func (a *App) proxyStat(t *ui.Theme, label string, value func() string, color func() s.Color) {
+	ui.Column().Style(s.Gap(2)).Children(func() {
+		ui.Text(label).Style(s.FontSize(a.fs(10)), s.TextColor(t.TextMuted))
+		ui.Text(value).Style(s.FontSize(a.fs(14)), s.FontWeight(s.Bold), s.TextColor(color), s.SingleLine(true))
+	})
 }
 
-func sortedMembers(a *App, s core.Snapshot, group string, by int) []string {
-	if by == 0 {
-		a.mu.Lock()
-		if cached, ok := a.proxyNameCache[group]; ok {
-			a.mu.Unlock()
-			return cached
-		}
-		a.mu.Unlock()
+// proxyDelayText 是节点的延迟文字。
+func (a *App) proxyDelayText(name string) string {
+	if ms, ok := a.delayFor(name); ok {
+		return fmt.Sprintf("%d ms", ms)
 	}
-	members := append([]string(nil), s.Proxies[group].All...)
-	switch by {
-	case 1:
-		sort.SliceStable(members, func(i, j int) bool {
-			mi, iok := a.delayFor(members[i])
-			mj, jok := a.delayFor(members[j])
-			if iok != jok {
-				return iok
-			}
-			if mi != mj {
-				return mi < mj
-			}
-			return members[i] < members[j]
-		})
-	case 2:
-		sort.SliceStable(members, func(i, j int) bool {
-			mi, iok := a.speedFor(members[i])
-			mj, jok := a.speedFor(members[j])
-			if iok != jok {
-				return iok
-			}
-			if mi != mj {
-				return mi > mj
-			}
-			return members[i] < members[j]
-		})
-	default:
-		sort.Strings(members)
+	if msg, ok := a.delayErrFor(name); ok {
+		return msg
 	}
-	if by == 0 {
-		a.mu.Lock()
-		if a.proxyNameCache == nil {
-			a.proxyNameCache = map[string][]string{}
-		}
-		a.proxyNameCache[group] = members
-		a.mu.Unlock()
-	}
-	return members
+	return "—"
 }
 
-func (a *App) proxyColumns() int {
-	switch a.proxyColsIdx {
-	case 0:
-		return 2
-	case 1:
-		return 3
-	case 2:
-		return 4
+// proxySpeedText 是节点的测速文字。
+func (a *App) proxySpeedText(name string) string {
+	if mbps, ok := a.speedFor(name); ok {
+		return fmt.Sprintf("%.1f Mbps", mbps)
 	}
-	if a.win == nil {
-		return 3
+	if msg, ok := a.speedErrFor(name); ok {
+		return msg
 	}
-	w, _ := a.win.ContentSize()
-	// The window is never zoomed; only the text grows, so the space taken by
-	// each card scales with the font factor rather than with a window zoom.
-	scale := float64(a.fontFactor())
-	content := float64(w) - 260*scale
-	cols := int(content / (300 * scale))
-	if cols < 2 {
-		cols = 2
+	return "未测速"
+}
+
+// proxyDelayColor 按阈值给延迟上色。
+func (a *App) proxyDelayColor(t *ui.Theme, name string) s.Color {
+	ms, ok := a.delayFor(name)
+	switch {
+	case !ok:
+		return t.TextMuted.Alpha(0.7)
+	case ms >= 500:
+		return t.Danger
+	case ms >= 200:
+		return t.Warning
 	}
-	if cols > 5 {
-		cols = 5
-	}
-	return cols
+	return t.Success
 }

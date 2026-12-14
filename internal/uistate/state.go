@@ -10,7 +10,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"myclash/internal/config"
 	"myclash/internal/core"
+	"myclash/internal/settings"
 )
 
 // State 是界面的唯一状态源。字段都是信号，读写都在 UI 线程。
@@ -40,6 +42,11 @@ type State struct {
 	// —— 日志（高频）——
 	Logs *ui.Signal[[]core.LogEntry]
 
+	// —— 设置与配置（低频）——
+	Settings       *ui.Signal[settings.Settings]
+	Profiles       *ui.Signal[[]config.Profile]
+	CurrentProfile *ui.Signal[string]
+
 	// —— 界面自身（低频）——
 	Page    *ui.Signal[string]
 	Busy    *ui.Signal[bool]
@@ -47,6 +54,26 @@ type State struct {
 	ErrMsg  *ui.Signal[string]
 	Opacity *ui.Signal[float64]
 	Blur    *ui.Signal[string]
+
+	// 外壳：明暗、卡片不透明度、字号系数。
+	Dark        *ui.Signal[bool]
+	CardOpacity *ui.Signal[float64]
+	FontFactor  *ui.Signal[float32]
+
+	// 页内态。它们只在界面上存在，本来就属于 UI，不该留在 App 的互斥字段里。
+	ProxySearch      *ui.Signal[string]
+	ProxyExpanded    *ui.Signal[map[string]bool]
+	ScrollProxyGroup *ui.Signal[string]
+	LogsPaused       *ui.Signal[bool]
+	SettingsSection  *ui.Signal[int]
+	ConnDetailOpen   *ui.Signal[bool]
+	ConnDetailID     *ui.Signal[string]
+	PaletteOpen      *ui.Signal[bool]
+	PaletteQuery     *ui.Signal[string]
+	PaletteIndex     *ui.Signal[int]
+	BaseEdit         *ui.Signal[string]
+	UWPBusy          *ui.Signal[bool]
+	UWPItems         *ui.Signal[[]string]
 }
 
 // New 建一份空状态。切片的相等判断按「长度 + 首尾指针」做，近似判断"还是那
@@ -75,16 +102,41 @@ func New() *State {
 
 		Logs: ui.NewSignalFunc([]core.LogEntry(nil), sameLen[core.LogEntry]),
 
+		Settings:       ui.NewSignalFunc(settings.Settings{}, nil),
+		Profiles:       ui.NewSignalFunc([]config.Profile(nil), sameLen[config.Profile]),
+		CurrentProfile: ui.NewSignal(""),
+
 		Page:    ui.NewSignal("overview"),
 		Busy:    ui.NewSignal(false),
 		Status:  ui.NewSignal(""),
 		ErrMsg:  ui.NewSignal(""),
 		Opacity: ui.NewSignal(0.0),
 		Blur:    ui.NewSignal(""),
+
+		Dark:        ui.NewSignal(false),
+		CardOpacity: ui.NewSignal(0.0),
+		FontFactor:  ui.NewSignal(float32(1)),
+
+		ProxySearch:      ui.NewSignal(""),
+		ProxyExpanded:    ui.NewSignalFunc(map[string]bool(nil), func(a, b map[string]bool) bool { return len(a) == len(b) && sameKeys(a, b) }),
+		ScrollProxyGroup: ui.NewSignal(""),
+		LogsPaused:       ui.NewSignal(false),
+		SettingsSection:  ui.NewSignal(0),
+		ConnDetailOpen:   ui.NewSignal(false),
+		ConnDetailID:     ui.NewSignal(""),
+		PaletteOpen:      ui.NewSignal(false),
+		PaletteQuery:     ui.NewSignal(""),
+		PaletteIndex:     ui.NewSignal(0),
+		BaseEdit:         ui.NewSignal(""),
+		UWPBusy:          ui.NewSignal(false),
+		UWPItems:         ui.NewSignalFunc([]string(nil), sameLen[string]),
 	}
 }
 
 func sameLen[T any](a, b []T) bool { return len(a) == len(b) }
+
+//nolint:unused // used by PublishSettings/PublishProfiles below
+
 
 func sameKeys[V any](a, b map[string]V) bool {
 	for k := range a {
@@ -124,4 +176,20 @@ func setIf[T comparable](sig *ui.Signal[T], v T) {
 	if sig.Peek() != v {
 		sig.Set(v)
 	}
+}
+
+// PublishSettings 发布用户设置的当前值。
+func (s *State) PublishSettings(v settings.Settings) { s.Settings.Set(v) }
+
+// PublishProfiles 发布配置列表与当前配置名（空 = 没有）。
+func (s *State) PublishProfiles(list []config.Profile, current string) {
+	s.Profiles.Set(list)
+	setIf(s.CurrentProfile, current)
+}
+
+// PublishShell 发布外壳用到的少量运行时值：明暗、卡片不透明度、字号系数。
+func (s *State) PublishShell(dark bool, opacity float64, font float32) {
+	setIf(s.Dark, dark)
+	setIf(s.CardOpacity, opacity)
+	setIf(s.FontFactor, font)
 }

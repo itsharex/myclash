@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,8 +19,8 @@ import (
 	"myclash/internal/core"
 	"myclash/internal/platform"
 	"myclash/internal/settings"
-	"myclash/internal/ui/acrylic"
 	"myclash/internal/ui/format"
+	"myclash/internal/uistate"
 )
 
 type siteResult struct {
@@ -29,7 +30,6 @@ type siteResult struct {
 	Err  string
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // App is the composition root: it owns the window, the core host, the profile
 // store and every page's shared state. Pages are methods on *App, so they can
 // read state without importing this package.
@@ -39,11 +39,11 @@ type App struct {
 	settings *settings.Store
 	profiles *config.Store
 	state    *core.State
-	// store is the UI's single source of state in MyGo 1.0's retained mode:
-	// invalidate publishes a snapshot here once per change, and every view
-	// binding follows the fields it reads. Views never touch state directly.
-	store *ui.Store[core.Snapshot]
-	dark  bool
+	// us is the UI's state in MyGo 1.0's retained mode: invalidate publishes
+	// into it on the UI thread, and every view binding follows the fields it
+	// reads. Views never touch state or settings directly.
+	us   *uistate.State
+	dark bool
 
 	host   core.Host
 	client *core.Client
@@ -163,11 +163,8 @@ type App struct {
 	lastTrafficPaint time.Time
 	lastConnPaint    time.Time
 
-	connState         ui.ListState
 	connDetailOpen    bool
 	connDetail        core.Connection
-	ruleState         ui.ListState
-	logState          ui.ListState
 	connSearch        string
 	ruleSearch        string
 	logSearch         string
@@ -192,12 +189,10 @@ type App struct {
 	lastTrafficSave   time.Time
 	lastTrafficFlush  time.Time
 	trafficPending    []trafficPoint
-	trafficState      ui.ListState
 	uwpApps           []platform.UWPApp
 	uwpSearch         string
 	uwpLoaded         bool
 	uwpBusy           bool
-	uwpList           ui.ListState
 	proxySearch       string
 	proxySortIdx      int
 	proxyExpanded     map[string]bool
@@ -286,8 +281,6 @@ type App struct {
 	speedErrs      map[string]string
 	proxyProviders []core.Provider
 	ruleProviders  []core.Provider
-	proxyProvState ui.ListState
-	ruleProvState  ui.ListState
 }
 
 func (a *App) view() {
@@ -296,163 +289,175 @@ func (a *App) view() {
 	// would then need after a deadlock.
 	c := ui.Current()
 	a.uiBeat.Store(time.Now().UnixNano())
-	p := acrylic.For(a.dark)
-	// Keep the component library's own text on the same scale as the pages,
-	// otherwise buttons and chips stay 12.5px while paragraphs grow and the UI
-	// looks like two different type sizes were pasted together.
-	acrylic.SetTextScale(a.fontFactor())
-	c.SetTheme(a.uiTheme(p))
-	s := a.settings.Get()
-	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
-	if s.UI.Preset == "solid" {
-		acrylic.Ground(p)
-	} else if s.UI.Preset == "glass" && !c.Vibrancy() {
-		// Platform without a system material: use the in-app glass shader,
-		// otherwise this preset would collapse to a flat transparent window.
-		c.Root().Material(glass.Glass{Style: glass.Regular})
-	} else {
-		c.Root().Style(style.Background(style.Transparent))
+	// Tests build an App by hand; a real one always has this (app_lifecycle).
+	if a.us == nil {
+		a.us = uistate.New()
 	}
 	// No window zoom. Zooming rebuilt the whole layout before each frame, made
 	// the window appear to come apart while the slider moved, and crashed at
 	// least once; it is also a control almost no desktop app offers. Text size
 	// is handled per element instead (see fs()), which is what people actually
 	// want when the UI "looks small".
-	if c.Zoom() != 1 {
+	// 缩放是窗口能力，只在建视图时读一次：用 Untrack 明说这是有意的。
+	if ui.Untrack(func() float32 { return c.Zoom() }) != 1 {
 		c.SetZoom(1)
 	}
+	// a.theme(), fs() and the root material are build-time values, so the shell
+	// is rebuilt when the look changes instead of keeping half-old colours and
+	// half-old type sizes.
+	ui.DynamicOn(a.shellKey, func(string) { a.shell(c) })
+}
 
-	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
-	bar := c.TitleBar()
-	topH := bar.Bottom
-	if topH < 38 {
-		topH = 38
+// shellKey is what the shell is rebuilt on: only the dimensions that decide
+// how it is built. Traffic and core state change every second and are bound,
+// not rebuilt.
+func (a *App) shellKey() string {
+	set := a.us.Settings.Get()
+	return strconv.FormatBool(a.us.Dark.Get()) + "|" +
+		set.UI.Preset + "|" + set.UI.Density + "|" +
+		strconv.FormatFloat(float64(a.us.FontFactor.Get()), 'f', 3, 32)
+}
+
+// shell builds the window frame once: top bar, sidebar, page area, status bar.
+func (a *App) shell(c *ui.Context) {
+	t := a.theme()
+	c.SetTheme(t)
+	// shell 由 shellKey 重建，所以这里读一次就够，不需要跟随。
+	set := a.us.Settings.Peek()
+	// The ground: a solid preset paints the theme's background, a glass preset
+	// leaves it transparent over the system material, or over the in-app glass
+	// shader on platforms without one. Vibrancy is a platform capability that
+	// does not change while the window is open, so it is read here.
+	switch {
+	case set.UI.Preset == "solid":
+		c.Root().Style(style.Background(t.Background))
+	case set.UI.Preset == "glass" && !c.Vibrancy().Peek():
+		c.Root().Material(glass.Glass{Style: glass.Regular})
+	default:
+		c.Root().Style(style.Background(style.Transparent))
 	}
-	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		// TODO(mygo 1.0): .Height(topH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Padding(bar.Right + 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .BorderColor(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(style.Height(topH), style.Gap(10), style.Align(style.Center), style.Padding(0, bar.Right+12, 0, bar.Left+14), style.BorderColor(p.Hairline), style.BorderWidth(0, 0, 1, 0)).DragWindow().
-			Children(func() {
-				// TODO(mygo 1.0): .FontSize(a.fs(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("myclash").Style(style.FontSize(a.fs(14)), style.FontWeight(style.Bold))
-				// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("原生代理客户端").Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
-				ui.Spacer()
-				s := a.state.View()
-				if s.Started {
-					acrylic.Chip(p, "运行中", p.Success)
-				} else {
-					acrylic.Chip(p, "已停止", p.InkSubtle)
-				}
-				if s.Mode != "" {
-					acrylic.Chip(p, modeLabel(s.Mode), p.InkSubtle)
-				}
-				if a.tunEnable {
-					acrylic.Chip(p, "TUN", p.Accent)
-				}
-				if platform.IsElevated() {
-					acrylic.Chip(p, "管理员", p.Success)
-				}
-			})
 
+	bar := c.TitleBar()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		a.topBar(t, bar)
 		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
-			a.sidebar(p)
+			a.sidebar()
 			ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-				// TODO(mygo 1.0): .Gap(a.gap()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Padding(a.pagePad()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Transparent), style.Overflow(style.Clip), style.Gap(a.gap()), style.Padding(a.pagePad())).Children(func() {
-					a.router.View(func(r *ui.Route) {
-						// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						switch {
-						case r.Match("/overview"):
-							r.Title("概览")
-							a.pageOverview(p)
-						case r.Match("/proxies"):
-							r.Title("代理")
-							a.pageProxies(p)
-						case r.Match("/profiles"):
-							r.Title("配置")
-							a.pageProfiles(p)
-						case r.Match("/connections"):
-							r.Title("连接")
-							a.pageConnections(p)
-						case r.Match("/traffic"):
-							r.Title("流量")
-							a.pageTraffic(p)
-						case r.Match("/rules"):
-							r.Title("规则")
-							a.pageRules(p)
-						case r.Match("/logs"):
-							r.Title("日志")
-							a.pageLogs(p)
-						case r.Match("/override"):
-							r.Title("覆写")
-							a.pageOverride(p)
-						case r.Match("/resources"):
-							r.Title("资源")
-							a.pageResources(p)
-						case r.Match("/tun"):
-							r.Title("TUN")
-							a.pageTUN(p)
-						case r.Match("/dns"):
-							r.Title("DNS")
-							a.pageDNS(p)
-						case r.Match("/sniffer"):
-							r.Title("嗅探")
-							a.pageSniffer(p)
-						case r.Match("/uwp"):
-							r.Title("UWP 回环")
-							a.pageUWP(p)
-						case r.Match("/sysproxy"):
-							r.Title("系统代理")
-							a.pageSysProxy(p)
-						case r.Match("/settings"):
-							r.Title("设置")
-							a.pageSettings(p)
-						default:
-							ui.Text("页面不存在")
-						}
-					})
+				ui.ScrollView().Style(
+					style.Width(style.Fill), style.Height(style.Fill),
+					style.Background(style.Transparent), style.Overflow(style.Clip),
+					style.Gap(a.gap()), style.Padding(a.pagePad()),
+				).Children(func() {
+					ui.DynamicOn(func() string { return a.us.Page.Get() }, a.page)
 				})
-				a.statusStrip(p)
+				a.statusBar(t)
 			})
 		})
 	})
-	a.commandPalette(p)
+	a.commandPalette()
 }
 
-func (a *App) statusStrip(p acrylic.Palette) {
-	s := a.state.View()
-	// TODO(mygo 1.0): .BorderColor(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(style.Height(30), style.Background(style.Transparent), style.Padding(0, 24), style.Gap(14), style.Align(style.Center), style.BorderColor(p.Hairline), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Textf("↓ %s", format.Rate(s.Down)).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
-		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Textf("↑ %s", format.Rate(s.Up)).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
-		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Textf("连接 %d", len(s.Connections)).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
-		// Show the process's real memory (what Task Manager reports), falling
-		// back to the core's own counter where the OS figure is unavailable.
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if mem := formatMemory(s.Memory); mem != "" {
-			// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Textf("内存 %s", mem).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
-		}
+// topBar is the window's top: title, subtitle and status chips. The room the
+// window controls take is a Reader, so the height and the insets follow it.
+func (a *App) topBar(t *ui.Theme, bar ui.Reader[ui.TitleBar]) {
+	ui.Row().DragWindow().Style(
+		style.Width(style.Fill), style.Align(style.Center),
+		style.BorderWidth(0, 0, 1, 0), style.BorderColor(t.Border),
+		style.Dynamic(func() style.Attr {
+			b := bar.Get()
+			h := b.Bottom
+			if h < 38 {
+				h = 38
+			}
+			return style.Of(style.Height(h), style.Padding(0, b.Right+12, 0, b.Left+14))
+		}),
+	).Children(func() {
+		ui.Toolbar(func() {
+			ui.Text("myclash").Style(style.FontSize(a.fs(14)), style.FontWeight(style.Bold))
+			ui.Text("原生代理客户端").Style(style.FontSize(a.fs(11)), style.TextColor(t.TextMuted))
+			ui.Spacer()
+			ui.Badge(func() string {
+				switch {
+				case a.us.Busy.Get():
+					return "处理中"
+				case a.us.Started.Get():
+					return "运行中"
+				}
+				return "已停止"
+			})
+			ui.Show(func() bool { return a.us.Mode.Get() != "" }, func() {
+				ui.Badge(func() string { return modeLabel(a.us.Mode.Get()) })
+			})
+			if platform.IsElevated() {
+				ui.Text("管理员").Style(style.FontSize(a.fs(11)), style.TextColor(t.Success))
+			}
+		})
+	})
+}
+
+// page dispatches the page the sidebar chose. Each page builds once and binds
+// what changes inside it.
+func (a *App) page(page string) {
+	switch page {
+	case "overview":
+		a.pageOverview()
+	case "proxies":
+		a.pageProxies()
+	case "profiles":
+		a.pageProfiles()
+	case "connections":
+		a.pageConnections()
+	case "traffic":
+		a.pageTraffic()
+	case "rules":
+		a.pageRules()
+	case "logs":
+		a.pageLogs()
+	case "override":
+		a.pageOverride()
+	case "resources":
+		a.pageResources()
+	case "tun":
+		a.pageTUN()
+	case "dns":
+		a.pageDNS()
+	case "sniffer":
+		a.pageSniffer()
+	case "uwp":
+		a.pageUWP()
+	case "sysproxy":
+		a.pageSysProxy()
+	case "settings":
+		a.pageSettings()
+	default:
+		ui.Text("页面不存在")
+	}
+}
+
+// statusBar is the window's bottom line: rates, connections, memory, mode and
+// the core version, each bound to a.us so a per-second change repaints a few
+// texts instead of the tree.
+func (a *App) statusBar(t *ui.Theme) {
+	meta := func(fn func() string) ui.Element {
+		return ui.Text(fn).Style(style.FontSize(a.fs(11)), style.TextColor(t.TextMuted))
+	}
+	ui.Row().Style(
+		style.Height(30), style.Background(style.Transparent), style.Padding(0, 24),
+		style.Gap(14), style.Align(style.Center),
+		style.BorderColor(t.Border), style.BorderWidth(1, 0, 0, 0),
+	).Children(func() {
+		meta(func() string { return "↓ " + format.Rate(a.us.Down.Get()) })
+		meta(func() string { return "↑ " + format.Rate(a.us.Up.Get()) })
+		meta(func() string { return "连接 " + strconv.Itoa(len(a.us.Connections.Get())) })
+		ui.Show(func() bool { return formatMemory(a.us.Memory.Get()) != "" }, func() {
+			meta(func() string { return "内存 " + formatMemory(a.us.Memory.Get()) })
+		})
 		ui.Spacer()
-		a.mu.Lock()
-		status := a.status
-		a.mu.Unlock()
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if status != "" {
-			// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(status).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
-		}
+		ui.Show(func() bool { return a.us.Mode.Get() != "" }, func() {
+			meta(func() string { return modeLabel(a.us.Mode.Get()) })
+		})
+		ui.Show(func() bool { return a.us.Version.Get() != "" }, func() {
+			meta(func() string { return "内核 " + a.us.Version.Get() })
+		})
 	})
 }

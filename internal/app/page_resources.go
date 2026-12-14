@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/core"
-	"myclash/internal/ui/acrylic"
 )
 
 var providerColumns = []ui.TableColumn{
@@ -18,82 +17,102 @@ var providerColumns = []ui.TableColumn{
 	{Title: "操作", Width: 150, Align: s.End},
 }
 
-func (a *App) pageResources(p acrylic.Palette) {
-	ui.Column().Style(s.Gap(2)).Children(func() {
-		// TODO(mygo 1.0): .FontSize(a.fsHead(24)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("资源").Style(s.FontSize(a.fsHead(24)), s.FontWeight(s.Bold))
-		// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("代理提供者与规则提供者；Geo 与 Web 面板在 M2 接入").Style(s.FontSize(a.fs(12)), s.TextColor(p.InkSubtle))
-	})
-	ui.Row().Style(s.Gap(8)).Children(func() {
-		if acrylic.Button(p, "刷新", false).Clicked() {
-			a.refreshProviders()
-		}
-	})
-	a.errorBar(p)
+// 提供者列表由工作线程枚举，经 updateUI 发布成两支信号：表格只绑定它们。
+var (
+	proxyProviderRows = ui.NewSignalFunc([]core.Provider(nil), sameProviders)
+	ruleProviderRows  = ui.NewSignalFunc([]core.Provider(nil), sameProviders)
+)
 
-	ui.Text("代理提供者").Style(s.FontWeight(s.Bold))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if len(a.proxyProviders) == 0 {
-		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("没有代理提供者。").Style(s.FontSize(a.fs(11)), s.TextColor(p.InkMuted))
-	} else {
-		renderProviders(p, &a.proxyProvState, a.proxyProviders, false, a)
+func sameProviders(a, b []core.Provider) bool {
+	if len(a) != len(b) {
+		return false
 	}
-	ui.Text("规则提供者").Style(s.FontWeight(s.Bold))
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if len(a.ruleProviders) == 0 {
-		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("没有规则提供者。").Style(s.FontSize(a.fs(11)), s.TextColor(p.InkMuted))
-	} else {
-		renderProviders(p, &a.ruleProvState, a.ruleProviders, true, a)
+	for i := range a {
+		if a[i].Name != b[i].Name || a[i].Type != b[i].Type ||
+			a[i].ProxyCount != b[i].ProxyCount || a[i].RuleCount != b[i].RuleCount ||
+			!a[i].UpdatedAt.Equal(b[i].UpdatedAt) {
+			return false
+		}
 	}
+	return true
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-func renderProviders(p acrylic.Palette, state *ui.ListState, rows []core.Provider, rules bool, a *App) {
-	if len(rows) > 100 {
-		rows = rows[:100]
-	}
-	ui.Column().Style(s.Height(220), s.Background(s.Transparent), s.Radius(8), s.Padding(10), s.Overflow(s.Clip)).Children(func() {
-		ui.Table(state, providerColumns, len(rows), func(row, col int) {
-			pr := rows[row]
+// pageResources 是资源页：代理提供者与规则提供者各一张表。
+func (a *App) pageResources() {
+	t := a.theme()
+
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2)).Children(func() {
+				ui.Text("资源").Style(s.FontSize(a.fsHead(24)), s.FontWeight(s.Bold), s.TextColor(t.Text))
+				ui.Text("代理提供者与规则提供者：手动更新，或对节点做一次健康检查").
+					Style(s.FontSize(a.fs(12)), s.TextColor(t.TextMuted))
+			})
+			ui.Spacer()
+			ui.Button("刷新").OnClick(func() { a.refreshProviders() })
+		})
+
+		ui.Show(func() bool { return a.us.ErrMsg.Get() != "" }, func() {
+			ui.Text(func() string { return a.us.ErrMsg.Get() }).
+				Style(s.FontSize(a.fs(12)), s.TextColor(t.Danger))
+		})
+
+		ui.Column().Style(s.Gap(10), s.Padding(14), s.Radius(t.Radius),
+			s.Background(t.Surface), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
+			ui.Text("代理提供者").Style(s.FontSize(a.fs(12)), s.FontWeight(s.Bold), s.TextColor(t.Text))
+			ui.Show(func() bool { return len(proxyProviderRows.Get()) == 0 }, func() {
+				ui.Text("没有代理提供者。").Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted))
+			})
+			ui.Show(func() bool { return len(proxyProviderRows.Get()) > 0 }, func() {
+				a.providerTable(t, func() []core.Provider { return proxyProviderRows.Get() }, false)
+			})
+
+			ui.Text("规则提供者").Style(s.FontSize(a.fs(12)), s.FontWeight(s.Bold), s.TextColor(t.Text))
+			ui.Show(func() bool { return len(ruleProviderRows.Get()) == 0 }, func() {
+				ui.Text("没有规则提供者。").Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted))
+			})
+			ui.Show(func() bool { return len(ruleProviderRows.Get()) > 0 }, func() {
+				a.providerTable(t, func() []core.Provider { return ruleProviderRows.Get() }, true)
+			})
+		})
+	})
+}
+
+// providerTable 是提供者的表格：行按名字做差量，单元格里的值都是绑定的。
+func (a *App) providerTable(t *ui.Theme, rows func() []core.Provider, rules bool) {
+	table := ui.Table(rows, func(p core.Provider) string { return p.Name }, providerColumns,
+		func(p core.Provider, col int) {
 			switch col {
 			case 0:
-				ui.Text(pr.Name).Style(s.SingleLine(true))
+				ui.Text(p.Name).Style(s.FontSize(a.fs(11)), s.TextColor(t.Text), s.SingleLine(true))
 			case 1:
-				ui.Text(pr.Type).Style(s.SingleLine(true))
+				ui.Text(p.Type).Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.SingleLine(true))
 			case 2:
-				n := pr.ProxyCount
+				count := p.ProxyCount
 				if rules {
-					n = pr.RuleCount
+					count = p.RuleCount
 				}
-				ui.Textf("%d", n)
+				ui.Textf("%d", count).Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted))
 			case 3:
-				if pr.UpdatedAt.IsZero() {
-					ui.Text("—")
-				} else {
-					ui.Text(pr.UpdatedAt.Format("2006-01-02 15:04")).Style(s.SingleLine(true))
+				if p.UpdatedAt.IsZero() {
+					ui.Text("—").Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted))
+					return
 				}
+				ui.Text(p.UpdatedAt.Format("2006-01-02 15:04")).
+					Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.SingleLine(true))
 			case 4:
-				if rules {
-					if acrylic.Button(p, "更新", false).Clicked() {
-						a.updateRuleProvider(pr.Name)
+				ui.Row().Style(s.Gap(6)).Children(func() {
+					if rules {
+						ui.Button("更新").OnClick(func() { a.updateRuleProvider(p.Name) })
+						return
 					}
-				} else {
-					if acrylic.Button(p, "更新", false).Clicked() {
-						a.updateProxyProvider(pr.Name)
-					}
-					if acrylic.Button(p, "健康检查", false).Clicked() {
-						a.healthCheckProvider(pr.Name)
-					}
-				}
+					ui.Button("更新").OnClick(func() { a.updateProxyProvider(p.Name) })
+					ui.Button("健康检查").OnClick(func() { a.healthCheckProvider(p.Name) })
+				})
 			}
-		}).Style(s.Grow(1))
-	})
+		})
+	table.RowHeight(34)
+	table.Style(s.Height(220))
 }
 
 func (a *App) refreshProviders() {
@@ -126,8 +145,18 @@ func (a *App) refreshProviders() {
 			}
 			a.proxyProviders = proxies
 			a.ruleProviders = rules
+			proxyProviderRows.Set(limitProviders(proxies))
+			ruleProviderRows.Set(limitProviders(rules))
 		})
 	}()
+}
+
+// limitProviders 给表格一个上限：几千行的表既没人看，也让差量变慢。
+func limitProviders(rows []core.Provider) []core.Provider {
+	if len(rows) > 100 {
+		return rows[:100]
+	}
+	return rows
 }
 
 func (a *App) updateProxyProvider(name string) {

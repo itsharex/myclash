@@ -19,7 +19,7 @@ import (
 	"myclash/internal/i18n"
 	"myclash/internal/platform"
 	"myclash/internal/settings"
-	"myclash/internal/ui/acrylic"
+	"myclash/internal/uistate"
 )
 
 func writeInstancePID(path string) {
@@ -126,7 +126,7 @@ func Run() error {
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	a := &App{
 		state:      core.NewState(),
-		store:      ui.NewStore(core.Snapshot{}),
+		us:         uistate.New(),
 		router:     ui.NewRouter("/overview"),
 		side:       "overview",
 		ctx:        rootCtx,
@@ -380,7 +380,7 @@ func (a *App) ready() {
 
 	a.notifications = s.App.Notifications
 
-	acrylic.SetAppearance(s.UI.Theme)
+	a.applyAppAppearance(s.UI.Theme)
 	a.dark = mygo.Theme.IsDark()
 	mygo.Theme.OnUpdated(func() {
 		a.dark = mygo.Theme.IsDark()
@@ -402,7 +402,10 @@ func (a *App) ready() {
 		Hidden:         mygo.App.WasOpenedAtLogin() || hasArg("--opened-at-login"),
 		Content:        ui.View(a.view),
 	}
-	acrylic.Window(&opts, a.dark, acrylic.NormalizeBlur(effectiveBlur(s.UI.Preset)))
+	// 透明底让合成器把背后的内容磨砂进来；材质档位由外观预设决定。
+	opts.Transparent = true
+	opts.BackgroundColor = hexColor(a.theme().Background)
+	opts.Vibrancy = vibrancyFor(effectiveBlur(s.UI.Preset))
 	if s.UI.Preset == "glass" {
 		opts.Vibrancy = mygo.VibrancyGlass
 	}
@@ -410,6 +413,8 @@ func (a *App) ready() {
 		opts.BackgroundColor = "#00000000"
 	}
 	a.win = mygo.NewWindow(opts)
+	// 视图只跑一次，所以第一次发布要在第一帧之前：否则首屏读到的全是零值。
+	a.publish()
 	// Task Scheduler is slow I/O; reconcile after the window exists so startup
 	// never waits for schtasks.
 	go a.reconcileLoginItem()

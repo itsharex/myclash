@@ -9,11 +9,10 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/platform"
-	"myclash/internal/ui/acrylic"
 )
 
-// The diagnostics page lists every Wintun device on the machine and lets the user
-// remove one they no longer want.
+// The diagnostics page lists every Wintun device on the machine, with the one
+// this app uses marked, and deletes only what the user picks.
 //
 // This is deliberately the only place devices that are not ours can be deleted,
 // and it is always a direct action on a specific device the user picked. The
@@ -35,13 +34,32 @@ type tunDeviceList struct {
 
 const tunDeviceListTTL = 1500 * time.Millisecond
 
+// 页面上读的两支信号：设备列表与枚举错误。枚举在工作线程上跑，结果经
+// updateUI 回到界面，再由这里发布。
+var (
+	tunDeviceRows = ui.NewSignalFunc([]platform.TunDevice(nil), sameTunDevices)
+	tunDeviceErr  = ui.NewSignal("")
+)
+
+func sameTunDevices(a, b []platform.TunDevice) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // tunDevices returns the cached device list and refreshes it on a worker.
 //
 // Enumeration goes through SetupAPI. With another TUN client holding the
 // Wintun driver that call can block for a long time, and this function is
 // called from the page's view, i.e. the UI thread. It must never wait for the
 // system: return what is cached (or nothing on the first frame) and let the
-// refresh invalidate the window when it finishes.
+// refresh publish the list when it finishes.
 func (a *App) tunDevices() ([]platform.TunDevice, error) {
 	a.mu.Lock()
 	cached := a.tunDevicesCache
@@ -68,14 +86,21 @@ func (a *App) refreshTunDevices() {
 	a.mu.Lock()
 	a.tunDevicesCache = &tunDeviceList{at: time.Now(), devices: devices, err: err}
 	a.mu.Unlock()
-	a.invalidate()
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	a.updateUI(func() {
+		tunDeviceErr.Set(msg)
+		tunDeviceRows.Set(devices)
+	})
 }
 
-// invalidateTunDevices forces the next read to hit the system.
 func (a *App) invalidateTunDevices() {
 	a.mu.Lock()
 	a.tunDevicesCache = nil
 	a.mu.Unlock()
+	go a.refreshTunDevices()
 }
 
 // removeTunDevice deletes one device by instance ID, on a worker.
@@ -116,39 +141,38 @@ func tunDeviceLabel(d platform.TunDevice, ourName string) string {
 // It exists because "TUN 创建失败" is not actionable on its own: the user needs to
 // see which devices are registered, which one is in use, and which leftovers are
 // safe to delete. Everything here is read through SetupAPI in-process.
-func (a *App) tunDeviceSection(p acrylic.Palette) {
-	devices, err := a.tunDevices()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if err != nil {
-		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(p.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text("无法枚举虚拟网卡："+err.Error()).Style(s.FontSize(a.fs(11)), s.TextColor(p.Danger))
-		return
-	}
-	if len(devices) == 0 {
-		return
-	}
-	// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text("系统中的 Wintun 虚拟网卡").Style(s.FontSize(a.fs(11)), s.TextColor(p.InkSubtle))
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	for _, d := range devices {
-		device := d
+func (a *App) tunDeviceSection() {
+	// 首帧只读缓存：枚举在工作线程上跑，回来时发布进 tunDeviceRows，行由信号
+	// 驱动，视图不再自己读列表。
+	a.tunDevices()
+	t := a.theme()
+
+	ui.Column().Style(s.Gap(6), s.Padding(14), s.Radius(t.Radius),
+		s.Background(t.Surface), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(tunDeviceLabel(device, a.tunDevice)).Style(s.FontSize(a.fs(11)), s.TextColor(p.InkMuted))
-			if device.Bound {
-				// In use: no delete button at all, rather than a disabled one the
-				// user keeps clicking.
-				return
-			}
-			if acrylic.Button(p, "删除", false).Clicked() {
-				a.removeTunDevice(device.InstanceID, device.Name)
-			}
+			ui.Text("系统中的 Wintun 虚拟网卡").Style(s.FontSize(a.fs(12)), s.FontWeight(s.Bold), s.TextColor(t.Text))
+			ui.Spacer()
+			ui.Button("重新枚举").OnClick(func() { a.invalidateTunDevices() })
 		})
-	}
-	// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text("「空闲」表示没有程序在用，可以删除；「使用中」是被某个程序占用的网卡，不会被删除。关闭 TUN 或退出时只会清理本应用自己创建的网卡。").Style(s.FontSize(a.fs(11)), s.TextColor(p.InkSubtle))
+
+		ui.Show(func() bool { return tunDeviceErr.Get() != "" }, func() {
+			ui.Text(func() string { return "无法枚举虚拟网卡：" + tunDeviceErr.Get() }).
+				Style(s.FontSize(a.fs(11)), s.TextColor(t.Danger))
+		})
+
+		ui.Show(func() bool { return len(tunDeviceRows.Get()) == 0 && tunDeviceErr.Get() == "" }, func() {
+			ui.Text("没有找到虚拟网卡。").Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted))
+		})
+
+		ui.For(func() []platform.TunDevice { return tunDeviceRows.Get() }, func(d platform.TunDevice) string { return d.InstanceID }, func(d platform.TunDevice) {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string { return tunDeviceLabel(d, tunDeviceSig.Peek()) }).
+					Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.SingleLine(true))
+				ui.Spacer()
+				ui.Show(func() bool { return !d.Bound }, func() {
+					ui.Button("删除").OnClick(func() { a.removeTunDevice(d.InstanceID, d.Name) })
+				})
+			})
+		})
+	})
 }

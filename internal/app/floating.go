@@ -5,9 +5,8 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"myclash/internal/ui/acrylic"
 	"myclash/internal/ui/format"
-	"myclash/internal/ui/icons"
+	"myclash/internal/ui/widgets"
 )
 
 func (a *App) setupFloating() {
@@ -49,33 +48,23 @@ func (a *App) toggleFloating() {
 }
 
 func (a *App) floatView() {
-	c := ui.Current()
-	p := acrylic.For(a.dark)
-	c.SetTheme(a.uiTheme(p))
-	s := a.state.View()
+	t := a.theme()
+	ui.Current().SetTheme(t)
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(10)).DragWindow().Children(func() {
-		card := acrylic.Panel(p, 0.92).Fill().Padding(10)
-		card.Children(func() {
+		widgets.Card(t).Style(style.Padding(10), style.Gap(6)).Children(func() {
 			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text("myclash").Style(style.FontSize(a.fs(11)), style.FontWeight(style.Bold), style.TextColor(p.InkSubtle))
+				ui.Text("myclash").Style(style.FontSize(bodyPx(t, 11)), style.FontWeight(style.Bold), style.TextColor(t.TextMuted))
 				ui.Spacer()
-				acrylic.Chip(p, format.Rate(s.Down), p.Accent)
+				ui.Badge(func() string { return format.Rate(a.us.Down.Get()) })
 			})
-			ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-				acrylic.Icon(icons.ArrowDown, 14, p.Accent)
-				// TODO(mygo 1.0): .FontSize(a.fs(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.Ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(format.Rate(s.Down)).Style(style.FontSize(a.fs(16)), style.FontWeight(style.Bold), style.TextColor(p.Ink))
-				acrylic.Icon(icons.ArrowUp, 14, p.Success)
-				// TODO(mygo 1.0): .FontSize(a.fs(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(format.Rate(s.Up)).Style(style.FontSize(a.fs(14)), style.FontWeight(style.Bold), style.TextColor(p.InkMuted))
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text("↓").Style(style.FontSize(bodyPx(t, 13)), style.TextColor(t.Accent))
+				ui.Text(func() string { return format.Rate(a.us.Down.Get()) }).
+					Style(style.FontSize(bodyPx(t, 16)), style.FontWeight(style.Bold), style.TextColor(t.Text))
+				ui.Text("↑").Style(style.FontSize(bodyPx(t, 13)), style.TextColor(t.Success))
+				ui.Text(func() string { return format.Rate(a.us.Up.Get()) }).
+					Style(style.FontSize(bodyPx(t, 12)), style.TextColor(t.TextMuted))
 			})
-			// TODO(mygo 1.0): .FontSize(a.fs(10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Textf("连接 %d · %s", len(s.Connections), modeLabel(s.Mode)).Style(style.FontSize(a.fs(10)), style.TextColor(p.InkSubtle))
 		})
 	})
 }
