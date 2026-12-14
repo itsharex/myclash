@@ -493,11 +493,11 @@ func (a *App) proxyNodeCard(t *ui.Theme, group, name string) {
 		s.Hover(s.BorderColor(t.Accent)),
 		s.Cursor(s.CursorPointer),
 	).Children(func() {
-		ui.Column().Style(s.Gap(2), s.Grow(1), s.MinHeight(0)).Children(func() {
-			// 选中状态已经由蓝边和底色说清楚了，不再加"使用中"标签。
-			ui.Text(name).Style(s.FontSize(a.fs(13)), s.FontWeight(s.Bold), s.SingleLine(true), s.TextColor(t.Text))
-			// 延迟与测速分开上色：一眼能看出哪个节点快、哪个在拖后腿。
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		// 竖着排：名字占满整行并允许换行（长名字不会再被截成 "..."），
+		// 读数一行，按钮单独一行右对齐，谁的按钮也不会压到文字。
+		ui.Column().Style(s.Gap(6), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			ui.Text(name).Style(s.FontSize(a.fs(13)), s.FontWeight(s.Bold), s.TextColor(t.Text))
+			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string {
 					livePulse.Get()
 					return a.proxyDelayText(name)
@@ -513,10 +513,10 @@ func (a *App) proxyNodeCard(t *ui.Theme, group, name string) {
 					return a.proxySpeedColor(t, name)
 				}))
 			})
-		})
-		ui.Row().Style(s.Gap(6)).Children(func() {
-			ui.Button("测延迟").OnClick(func() { a.testDelay(name) })
-			ui.Button("测速").OnClick(func() { a.testSpeed(group, name) })
+			ui.Row().Style(s.Gap(6), s.Justify(s.End)).Children(func() {
+				ui.Button("测延迟").OnClick(func() { a.testDelay(name) })
+				ui.Button("测速").OnClick(func() { a.testSpeed(group, name) })
+			})
 		})
 	})
 }

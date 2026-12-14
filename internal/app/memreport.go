@@ -22,6 +22,15 @@ func (a *App) memoryReport() string {
 	fmt.Fprintf(&b, "堆在用 %.1f MB · 堆系统 %.1f MB · 栈 %.1f MB · 进程系统 %.1f MB\n",
 		mb(m.HeapInuse), mb(m.HeapSys), mb(m.StackInuse), mb(m.Sys))
 	fmt.Fprintf(&b, "堆对象 %d · GC 次数 %d · goroutine %d\n", m.HeapObjects, m.NumGC, runtime.NumGoroutine())
+	if priv, _, ok := processMemory(); ok {
+		// 私有内存里除去 Go 自己的，就是 mmap 的 geo、Wintun/系统缓冲这类。
+		extra := int64(priv) - int64(m.Sys)
+		if extra < 0 {
+			extra = 0
+		}
+		fmt.Fprintf(&b, "进程私有 %.1f MB · Go Sys %.1f MB · 非 Go 部分约 %.1f MB\n",
+			mb(priv), mb(m.Sys), float64(extra)/(1<<20))
+	}
 	fmt.Fprintf(&b, "规则 %d · 代理 %d · 组 %d · 连接 %d · 日志 %d\n",
 		len(snap.Rules), len(snap.Proxies), len(snap.Groups), len(snap.Connections), len(snap.Logs))
 	fmt.Fprintf(&b, "延迟 %d · 测速 %d · 提供者 %d · 订阅 %d · TUN %v · 端口 %d\n",

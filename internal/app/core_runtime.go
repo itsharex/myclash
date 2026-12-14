@@ -265,6 +265,9 @@ func (a *App) adoptCore(gen int, host core.Host, client *core.Client) bool {
 	// a stale token made `curl` against 9090 return 401 for no reason.
 	a.updateInstanceCore(host.Endpoint())
 	a.state.SetStarted(true)
+	// 启动是一次内存峰值（解析配置、加载规则），之后 Go 会把那片堆一直留着。
+	// 启动刚完成、界面已稳定，是回收它最安全的时机。
+	a.trimMemory("内核启动完成", true)
 	a.invalidate()
 	a.startStreams(client)
 	return true
