@@ -44,6 +44,10 @@ func writeInstancePID(path string) {
 // skips this: two copies mean two cores, two system-proxy writers and the
 // "上不了网" state this app spent a long time escaping.
 func Run() error {
+	// Go 默认 GOGC=100：堆翻倍才回收，常驻 RSS 因此总在高位。内核是嵌入的，
+	// 一次规则/geo 解析就会把堆顶起来，之后就不再还。把目标降到 50 换更小的
+	// 峰值内存（多一点 GC 开销，但界面空闲时不明显）。
+	debug.SetGCPercent(50)
 	// Pin the name before the first Path() call: an unpackaged build otherwise
 	// derives the data directory from the executable file name, so
 	// `myclash-fx.exe` silently uses `%APPDATA%\myclash-fx` and starts from an
