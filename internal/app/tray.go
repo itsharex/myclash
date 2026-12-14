@@ -41,9 +41,12 @@ func (a *App) setupTray() {
 // reflects the current core and proxy state, then removes it again so the next
 // primary click shows the window rather than the menu.
 func (a *App) popupTrayMenu() {
-	if a.tray == nil {
+	if a.tray == nil || a.quitting.Load() {
 		return
 	}
+	// 退出过程中托盘可能已被销毁，而右键事件还排在主循环里：自己兜住，
+	// 不让一次菜单弹出把进程带崩。
+	defer func() { _ = recover() }()
 	a.tray.SetMenu(a.trayMenu())
 	a.tray.PopUpMenu()
 	a.tray.SetMenu(nil)
