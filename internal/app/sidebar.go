@@ -44,6 +44,8 @@ func (a *App) sidebar() {
 		})
 	}).Label(i18n.T("导航", "Navigation")).Style(
 		s.Width(232), s.NoShrink(true),
+		// 侧栏比内容区多半透明的一层，和卡片拉开一点层次，又不挡住窗后材质。
+		s.Background(t.SurfaceHover.Alpha(0.5)),
 		s.BorderColor(t.Border), s.BorderWidth(0, 1, 0, 0),
 	)
 	// The sidebar only writes the signal. side/activePage are the mirror the

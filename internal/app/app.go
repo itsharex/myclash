@@ -330,9 +330,13 @@ func (a *App) shell(c *ui.Context) {
 	case set.UI.Preset == "glass" && !c.Vibrancy().Peek():
 		c.Root().Material(glass.Glass{Style: glass.Regular})
 	default:
-		// 系统材质之上盖一层主题薄纱：纯透明在复杂壁纸上文字读不清，
-		// 70% 的底色既留住模糊，又保证对比度。
-		c.Root().Style(style.Background(t.Background.Alpha(0.70)))
+		// 系统材质之上盖一层很薄的纱：既能留住玻璃的模糊，又让文字有对比度。
+		// 纱太厚会把材质糊成一片死色（浅色尤其明显）。
+		veil := float32(0.34)
+		if t.Dark {
+			veil = 0.55
+		}
+		c.Root().Style(style.Background(t.Background.Alpha(veil)))
 	}
 
 	bar := c.TitleBar()
@@ -340,12 +344,11 @@ func (a *App) shell(c *ui.Context) {
 		a.topBar(t, bar)
 		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 			a.sidebar()
-			ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-				ui.ScrollView().Style(
-					style.Width(style.Fill), style.Height(style.Fill),
-					style.Background(style.Transparent), style.Overflow(style.Clip),
-					style.Gap(a.gap()), style.Padding(a.pagePad()),
-				).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+				// 页面自己决定要不要滚动：带列表/表格的页面要一个"有界"的父
+				// 容器，塞进 ScrollView 里它们会被撑到全部行高（最多 4096 行），
+				// 于是既滚不动、又留一大片空白。
+				ui.Box().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
 					ui.DynamicOn(func() string { return a.us.Page.Get() }, a.page)
 				})
 				a.statusBar(t)
@@ -393,9 +396,37 @@ func (a *App) topBar(t *ui.Theme, bar ui.Reader[ui.TitleBar]) {
 	})
 }
 
-// page dispatches the page the sidebar chose. Each page builds once and binds
-// what changes inside it.
+// page wraps the chosen page in the container it needs: pages with a List or
+// Table get a bounded box they can fill and scroll themselves; the rest get a
+// scrolling page. Putting a List inside a ScrollView would expand it to every
+// row and leave the window half empty.
 func (a *App) page(page string) {
+	pad, gap := a.pagePad(), a.gap()
+	if pageOwnsScroll(page) {
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill),
+			style.MinHeight(0), style.Gap(gap), style.Padding(pad)).Children(func() {
+			a.pageContent(page)
+		})
+		return
+	}
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0),
+		style.Background(style.Transparent), style.Overflow(style.Clip),
+		style.Gap(gap), style.Padding(pad)).Children(func() {
+		a.pageContent(page)
+	})
+}
+
+func pageOwnsScroll(page string) bool {
+	switch page {
+	case "proxies", "connections", "rules", "logs":
+		return true
+	}
+	return false
+}
+
+// pageContent dispatches the page the sidebar chose. Each page builds once and
+// binds what changes inside it.
+func (a *App) pageContent(page string) {
 	switch page {
 	case "overview":
 		a.pageOverview()

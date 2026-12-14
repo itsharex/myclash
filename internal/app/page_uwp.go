@@ -75,8 +75,6 @@ func (a *App) pageUWP() {
 			a.loadUWP()
 		})
 	})
-	ui.Text("开启后调用 CheckNetIsolation LoopbackExempt；需要管理员权限，会弹出一次 UAC。").
-		Style(style.FontSize(bodyPx(t, 11)), style.TextColor(t.TextMuted))
 	errorLine(t, func() string { return a.us.ErrMsg.Get() })
 	ui.Show(func() bool { return a.us.UWPBusy.Get() && !uwpLoaded.Get() }, func() {
 		ui.Text("正在读取已安装的 UWP 应用…").Style(style.TextColor(t.TextMuted))

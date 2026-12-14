@@ -253,11 +253,7 @@ func (a *App) overview(t *ui.Theme) {
 					return "一键测试"
 				}).Disabled(testing).OnClick(func() { a.testSites() })
 			})
-			ui.Text("经过当前 mixed 端口；generate_204 按 204 校验，其余站点仅 200 才算可达。").
-				Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 			ui.Show(func() bool { return len(results) == 0 }, func() {
-				ui.Text("尚未测试。点击「一键测试」检查 Google、YouTube、ChatGPT、GitHub 等站点。").
-					Style(s.TextColor(t.TextMuted))
 			})
 			ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(6)).Children(func() {
 				for _, r := range results {
@@ -289,7 +285,6 @@ func (a *App) welcome(t *ui.Theme) {
 			ui.Icon(icons.Layers).Style(s.FontSize(func() float64 { return float64(a.fsHead(44)) }), s.TextColor(t.Accent))
 			ui.Text("欢迎使用 myclash").
 				Style(s.FontSize(func() float64 { return float64(a.fsHead(26)) }), s.FontWeight(s.Bold))
-			ui.Text("一个原生、跨平台的 mihomo 桌面客户端。三步开始：").Style(s.TextColor(t.TextMuted))
 			for i, step := range []string{
 				"添加订阅或导入本地 mihomo YAML",
 				"选中配置，内核自动启动",
@@ -307,8 +302,6 @@ func (a *App) welcome(t *ui.Theme) {
 					OnClick(func() { a.setPage("profiles") })
 				ui.Button("导入本地 YAML").OnClick(func() { a.importProfile() })
 			})
-			ui.Text("配置、连接、规则、日志与 DNS 工具都在左侧。").
-				Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 		})
 	})
 }
@@ -330,8 +323,6 @@ func (a *App) pageProfiles() {
 func (a *App) profilesBody(t *ui.Theme) {
 	ui.Column().Style(s.Gap(2)).Children(func() {
 		ui.Text("配置").Style(s.FontSize(func() float64 { return float64(a.fsHead(24)) }), s.FontWeight(s.Bold))
-		ui.Text("订阅与本地 YAML；启用会原子切换内核配置").
-			Style(s.FontSize(func() float64 { return float64(a.fs(12)) }), s.TextColor(t.TextMuted))
 	})
 	a.pageMessages(t)
 
@@ -344,6 +335,8 @@ func (a *App) profilesBody(t *ui.Theme) {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("添加订阅").Style(s.FontWeight(s.Bold))
 			ui.Spacer()
+			// 订阅多了以后一份份点太累：一次同步全部，结果逐份显示在卡片上。
+			ui.Button("全部同步").OnClick(func() { a.syncAllProfiles() })
 			ui.Button("导入本地 YAML").OnClick(func() { a.importProfile() })
 		})
 		// 输入框和「添加」放同一行：按钮跟着输入框走，不再孤零零挂在标签下面。
@@ -413,6 +406,35 @@ func (a *App) profilesBody(t *ui.Theme) {
 				})
 				ui.Textf("更新于 %s", prof.UpdatedAt.Format("2006-01-02 15:04")).
 					Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
+				// 到期时间比"更新于"更值得看：它决定这份订阅还能不能用。
+				if u := prof.Userinfo; u != nil {
+					ui.Text(func() string { return expiryText(u.Expire) }).
+						Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(func() s.Color {
+							return expiryColor(t, u.Expire)
+						}))
+				}
+				// 一键同步的结果逐份落在这里：同步中 / 已同步 / 失败原因。
+				ui.Show(func() bool { return a.us.SyncState.Get()[prof.UID] != "" }, func() {
+					ui.Text(func() string {
+						switch st := a.us.SyncState.Get()[prof.UID]; st {
+						case "syncing":
+							return "同步中…"
+						case "ok":
+							return "已同步"
+						default:
+							return st
+						}
+					}).Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(func() s.Color {
+						st := a.us.SyncState.Get()[prof.UID]
+						if st == "ok" {
+							return t.Success
+						}
+						if st == "syncing" {
+							return t.TextMuted
+						}
+						return t.Danger
+					}))
+				})
 				if u := prof.Userinfo; u != nil && u.Total > 0 {
 					used := u.Upload + u.Download
 					ui.ProgressBar(float64(used)/float64(u.Total)).Style(s.Height(6), s.Width(360))
@@ -522,8 +544,6 @@ func (a *App) settingsAppearance(t *ui.Theme) {
 		}
 	})
 	ui.Segmented(preset, "液态玻璃", "实色")
-	ui.Text("液态玻璃模糊窗后内容；实色关闭透明，适合远程桌面或复杂壁纸。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 
 	// "侧栏图标使用单色"已移除：官方 Sidebar 自绘图标，这个开关早已不生效。
 
@@ -548,8 +568,6 @@ func (a *App) settingsAppearance(t *ui.Theme) {
 		}
 	})
 	ui.Segmented(density, "舒适", "紧凑")
-	ui.Text("舒适：正文 15.5px、行距更松，100% 缩放下就能看清。紧凑：正文 13px、留白更少，一屏能多放几行。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 
 	// Text size and family are separate from the density preset: density
 	// changes spacing and the base size, these two change only the glyphs,
@@ -571,8 +589,6 @@ func (a *App) settingsAppearance(t *ui.Theme) {
 			Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted), s.Width(60))
 		ui.Button("默认").OnClick(func() { bodySize.Set(fontFactorDefault) })
 	})
-	ui.Text("整个界面的文字都跟着这个字号走（标题、正文、表格、侧栏）。窗口放不下时拉大窗口即可。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 
 	ui.Text("字体").Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	if a.fontChoices == nil {
@@ -596,14 +612,10 @@ func (a *App) settingsAppearance(t *ui.Theme) {
 		a.applyAppearance()
 	})
 	ui.Select(font, fontOpts).Style(s.Width(260))
-	ui.Text("下拉框列出本机全部已安装字体，点选即生效并保存。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 }
 
 func (a *App) settingsKernel(t *ui.Theme) {
 	ui.Text(i18n.T("内核", "Core")).Style(s.FontSize(func() float64 { return float64(a.fs(15)) }), s.FontWeight(s.Bold))
-	ui.Text("端口、转发模式与日志级别；端口改动会重启内核。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 
 	mixed := ui.NewSignal(a.mixed)
 	ui.Effect(func() { a.mixed = mixed.Get() })
@@ -618,8 +630,6 @@ func (a *App) settingsKernel(t *ui.Theme) {
 			ui.TextInput(controller).Style(s.Width(200))
 		}).Description("仅本机 REST，供界面读取状态")
 	})
-	ui.Text("修改端口会重启内核；端口被占用时会自动回落到随机本机端口。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 
 	ui.Text("转发模式").Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	mode := ui.NewSignal(a.modeIdx)
@@ -660,8 +670,6 @@ func (a *App) settingsKernel(t *ui.Theme) {
 
 func (a *App) settingsSystem(t *ui.Theme) {
 	ui.Text(i18n.T("系统", "System")).Style(s.FontSize(func() float64 { return float64(a.fs(15)) }), s.FontWeight(s.Bold))
-	ui.Text("系统代理、绕过列表与连通性测试。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 
 	sysProxy := ui.NewSignal(a.systemProxy)
 	ui.Effect(func() {
@@ -694,8 +702,6 @@ func (a *App) settingsSystem(t *ui.Theme) {
 	ui.Button("保存绕过列表").OnClick(func() { a.saveBypass() })
 
 	ui.Text("测试 URL").Style(s.FontSize(func() float64 { return float64(a.fs(13)) }), s.FontWeight(s.Bold))
-	ui.Text("测延迟走 HEAD/204 小文件；测速下载下面这个真实文件。留空使用默认值。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	delayURL := ui.NewSignal(a.testDelayURL)
 	ui.Effect(func() { a.testDelayURL = delayURL.Get() })
 	speedURL := ui.NewSignal(a.testSpeedURL)
@@ -727,14 +733,10 @@ func (a *App) settingsSystem(t *ui.Theme) {
 		}
 		a.setStatus("测试 URL 已保存")
 	})
-	ui.Text("TUN 需要管理员权限；开启后会自动提权重启。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 }
 
 func (a *App) settingsGeneral(t *ui.Theme) {
 	ui.Text(i18n.T("常规", "General")).Style(s.FontSize(func() float64 { return float64(a.fs(15)) }), s.FontWeight(s.Bold))
-	ui.Text("启动、关闭与登录时的应用行为。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 
 	ui.Text("语言").Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	lang := ui.NewSignal(a.languageIdx)
@@ -786,8 +788,6 @@ func (a *App) settingsGeneral(t *ui.Theme) {
 	})
 	ui.Switch(closeTray, "关闭窗口时保留在托盘")
 	ui.Show(func() bool { return !a.closeTray }, func() {
-		ui.Text("关闭窗口将直接退出 myclash（与托盘页同一设置）。").
-			Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	})
 
 	openAtLogin := ui.NewSignal(a.openAtLogin)
@@ -832,8 +832,6 @@ func (a *App) settingsGeneral(t *ui.Theme) {
 
 func (a *App) settingsData(t *ui.Theme) {
 	ui.Text(i18n.T("数据", "Data")).Style(s.FontSize(func() float64 { return float64(a.fs(15)) }), s.FontWeight(s.Bold))
-	ui.Text("日志会写到数据目录的 logs/core.log；保留策略只影响这个文件。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 
 	ui.Text("保留时间").Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	retention := ui.NewSignal(a.logRetentionIdx)
@@ -878,8 +876,6 @@ func (a *App) settingsData(t *ui.Theme) {
 	})
 
 	ui.Text("WebDAV 同步").Style(s.FontSize(func() float64 { return float64(a.fs(13)) }), s.FontWeight(s.Bold))
-	ui.Text("备份 zip 会 PUT 到该地址；下载后覆盖并重启。密码保存在 settings.yaml，请使用专用应用密码。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	webURL := ui.NewSignal(a.webdavURL)
 	ui.Effect(func() { a.webdavURL = webURL.Get() })
 	webUser := ui.NewSignal(a.webdavUser)
@@ -904,8 +900,6 @@ func (a *App) settingsData(t *ui.Theme) {
 	})
 
 	ui.Textf("配置目录：%s", a.dataDir).Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
-	ui.Text("备份包含设置、订阅、覆写与日志；诊断包不包含订阅原始配置。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 		ui.Button("打开数据目录").OnClick(func() { a.openDataDir() })
 		ui.Button("导出备份").OnClick(func() { a.backupData() })
@@ -936,24 +930,16 @@ func (a *App) settingsAbout(t *ui.Theme) {
 
 func (a *App) settingsAdvanced(t *ui.Theme) {
 	ui.Text(i18n.T("高级内核", "Advanced core")).Style(s.FontSize(func() float64 { return float64(a.fs(15)) }), s.FontWeight(s.Bold))
-	ui.Text("只在明确知道影响时修改；保存会重启内核。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 
 	unified := ui.NewSignal(a.unifiedDelay)
 	ui.Effect(func() { a.unifiedDelay = unified.Get() })
 	ui.Switch(unified, "unified-delay（统一延迟）")
-	ui.Text("把延迟测试统一成同一种握手方式，数据更可比。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 
 	tcpConcurrent := ui.NewSignal(a.tcpConcurrent)
 	ui.Effect(func() { a.tcpConcurrent = tcpConcurrent.Get() })
 	ui.Switch(tcpConcurrent, "tcp-concurrent（并发连接）")
-	ui.Text("对同一域名同时尝试多个 IP，通常更快，但会增加连接数。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 
 	ui.Text("find-process-mode（进程归属）").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
-	ui.Text("Off 最省 CPU；Strict 只查询规则需要的连接；Always 每个连接都查询。TUN 开启时会强制 Always，否则进程列无法归属。").
 		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	findProcess := ui.NewSignal(a.findProcessIdx)
 	ui.Effect(func() { a.findProcessIdx = findProcess.Get() })
@@ -1003,8 +989,6 @@ func (a *App) settingsAdvanced(t *ui.Theme) {
 
 func (a *App) settingsTray(t *ui.Theme) {
 	ui.Text(i18n.T("托盘", "Tray")).Style(s.FontSize(func() float64 { return float64(a.fs(15)) }), s.FontWeight(s.Bold))
-	ui.Text("关闭窗口后是否继续驻留，以及托盘菜单里能直接做什么。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	// Same setting as the general page's switch; this page does not repeat
 	// the control, so the two can never disagree.
 	askOnClose := ui.NewSignal(a.askOnClose)
@@ -1017,10 +1001,6 @@ func (a *App) settingsTray(t *ui.Theme) {
 		}
 	})
 	ui.Switch(askOnClose, "关闭窗口时询问（隐藏还是退出）")
-	ui.Text("右键托盘图标：显示窗口、当前配置、规则/全局/直连、TUN、重启内核、系统代理、退出。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
-	ui.Text("左键托盘图标：显示主窗口。退出会先移除图标并停止内核。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	ui.Row().Style(s.Gap(8)).Children(func() {
 		ui.Button("显示窗口").OnClick(func() {
 			if a.win == nil {
@@ -1044,8 +1024,6 @@ func (a *App) settingsHotkeys(t *ui.Theme) {
 		ui.Text("未生效（被其它程序占用）："+joinNames(hotkeyFailures)+"。改绑或留空即可。").
 			Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.Danger))
 	}
-	ui.Text("全局热键：窗口不在前台时也会触发。格式如 CmdOrCtrl+Shift+M，留空即禁用。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 
 	type hotkeyEntry struct {
 		title string
@@ -1096,8 +1074,6 @@ func (a *App) settingsHotkeys(t *ui.Theme) {
 	if conflict != "" {
 		ui.Text("冲突："+conflict).Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.Danger))
 	}
-	ui.Text("保存后立即重新注册；如果组合已被系统或其他应用占用，该项不会生效，可换一个组合。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	ui.Button("保存并注册").Style(s.Background(t.Accent), s.TextColor(t.AccentText)).OnClick(func() {
 		if conflict != "" {
 			a.setError(errors.New(conflict))
@@ -1131,11 +1107,7 @@ func (a *App) settingsUpdate(t *ui.Theme) {
 		}
 	})
 	ui.Switch(autoCheck, "每天自动检查更新")
-	ui.Text("发现新版本时弹出提示；选择“取消”会关闭自动检查。").
-		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	ui.Show(func() bool { return !mygo.Updater.Enabled() }, func() {
-		ui.Text("开发版、便携版或未配置签名发布的构建不会自动更新；发布版从 GitHub Releases 检查签名更新。").
-			Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	})
 
 	a.mu.Lock()
@@ -1189,8 +1161,6 @@ func (a *App) pageOverride() {
 	current, ok := a.profiles.CurrentMeta()
 	ui.Column().Style(s.Gap(2)).Children(func() {
 		ui.Text("覆写").Style(s.FontSize(func() float64 { return float64(a.fsHead(24)) }), s.FontWeight(s.Bold))
-		ui.Text("YAML 合并：映射深合并、列表前插/后插、delete 点路径；JavaScript：function main(config) 返回新 config").
-			Style(s.FontSize(func() float64 { return float64(a.fs(12)) }), s.TextColor(t.TextMuted))
 	})
 	ui.Show(func() bool { return !ok }, func() {
 		ui.Text("先添加并启用一个配置。").Style(s.TextColor(t.TextMuted))
@@ -1330,4 +1300,42 @@ func sourceLabel(source string) string {
 		return "订阅"
 	}
 	return "本地"
+}
+
+// expiryText 把订阅到期时间说成人话：长期有效 / 剩 N 天 / 已过期。
+func expiryText(expire int64) string {
+	if expire <= 0 {
+		return "到期：长期有效"
+	}
+	// 有的机场给毫秒，有的给秒；超过 1e12 一律按毫秒解释。
+	if expire > 1e12 {
+		expire /= 1000
+	}
+	tm := time.Unix(expire, 0)
+	days := int(time.Until(tm).Hours() / 24)
+	switch {
+	case days < 0:
+		return "已过期（" + tm.Format("2006-01-02") + "）"
+	case days <= 7:
+		return fmt.Sprintf("到期 %s（剩 %d 天，快到期了）", tm.Format("2006-01-02"), days)
+	}
+	return fmt.Sprintf("到期 %s（剩 %d 天）", tm.Format("2006-01-02"), days)
+}
+
+// expiryColor 让快到期的订阅在卡片上先红起来。
+func expiryColor(t *ui.Theme, expire int64) s.Color {
+	if expire <= 0 {
+		return t.TextMuted
+	}
+	if expire > 1e12 {
+		expire /= 1000
+	}
+	days := int(time.Until(time.Unix(expire, 0)).Hours() / 24)
+	switch {
+	case days < 0:
+		return t.Danger
+	case days <= 7:
+		return t.Warning
+	}
+	return t.TextMuted
 }

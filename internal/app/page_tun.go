@@ -38,8 +38,6 @@ func (a *App) pageTUN() {
 	ui.Column().Style(s.Gap(12)).Children(func() {
 		ui.Column().Style(s.Gap(2)).Children(func() {
 			ui.Text("TUN").Style(s.FontSize(a.fsHead(24)), s.FontWeight(s.Bold), s.TextColor(t.Text))
-			ui.Text("虚拟网卡接管全局流量；开启需要管理员权限").
-				Style(s.FontSize(a.fs(12)), s.TextColor(t.TextMuted))
 		})
 
 		ui.Show(func() bool { return a.us.ErrMsg.Get() != "" }, func() {

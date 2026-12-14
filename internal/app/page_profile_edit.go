@@ -33,7 +33,6 @@ func (a *App) pageProfileEditor() {
 		})
 		ui.Column().Style(style.Gap(2)).Children(func() {
 			ui.Text("编辑 "+name).Style(style.FontSize(headPx(t, 22)), style.FontWeight(style.Bold), style.TextColor(t.Text))
-			ui.Text("保存后校验并重新应用；失败保留运行中配置").Style(style.FontSize(bodyPx(t, 12)), style.TextColor(t.TextMuted))
 		})
 		ui.Spacer()
 		ui.PrimaryButton("保存并应用").OnClick(a.saveBaseProfile)

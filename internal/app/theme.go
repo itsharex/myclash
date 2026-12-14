@@ -16,7 +16,7 @@ func brandColors(dark bool) (ground, ink, inkMuted, accent, accentHover, accentP
 	}
 	// 浅色不是深色的反相：窗口浅灰、卡片纯白，墨要够黑、线要够实，
 	// 否则压在磨砂上会糊成一片。
-	return s.Hex("#eef0f5"), s.Hex("#16171a"), s.Hex("#54565f"),
+	return s.Hex("#e7eaf1"), s.Hex("#16171a"), s.Hex("#54565f"),
 		s.Hex("#2f5fe0"), s.Hex("#4776ef"), s.Hex("#244fc4"),
 		s.RGBA(0, 0, 0, 0.12),
 		s.Hex("#c62f2a"), s.Hex("#a86400"), s.Hex("#1c7a33")
@@ -42,10 +42,11 @@ func (a *App) theme() *ui.Theme {
 		th.SurfaceHover = s.RGBA(255, 255, 255, 0.10)
 		th.SurfacePressed = s.RGBA(255, 255, 255, 0.14)
 	} else {
-		// 浅色下卡片必须是实白：半透明洗色压在磨砂上会变成脏灰。
-		th.Surface = s.Hex("#ffffff")
-		th.SurfaceHover = s.Hex("#f3f5f9")
-		th.SurfacePressed = s.Hex("#e9ecf2")
+		// 浅色下卡片是"半透明的白"：能透出一点窗后材质，又和窗口底色拉开层次。
+		// 纯白会把磨砂彻底盖住，看起来就是一整片死白。
+		th.Surface = s.RGBA(255, 255, 255, 0.62)
+		th.SurfaceHover = s.RGBA(255, 255, 255, 0.86)
+		th.SurfacePressed = s.RGBA(226, 230, 238, 0.92)
 	}
 	if a.dark {
 		th.Selection = s.RGBA(107, 147, 255, 0.25)

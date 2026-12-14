@@ -28,8 +28,6 @@ func (a *App) pageDNS() {
 	ui.Column().Style(s.Gap(12)).Children(func() {
 		ui.Column().Style(s.Gap(2)).Children(func() {
 			ui.Text("DNS").Style(s.FontSize(a.fsHead(24)), s.FontWeight(s.Bold), s.TextColor(t.Text))
-			ui.Text("应用级设置，保存后注入当前配置；空字段保留配置原值").
-				Style(s.FontSize(a.fs(12)), s.TextColor(t.TextMuted))
 		})
 
 		ui.Show(func() bool { return a.us.ErrMsg.Get() != "" }, func() {
@@ -65,9 +63,6 @@ func (a *App) pageDNS() {
 					ui.TextInput(dnsFallbackSig).Placeholder("留空表示不设置")
 				})
 			})
-
-			ui.Text("多个地址用逗号或空格分隔；保存后内核会按新设置重启").
-				Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted))
 
 			ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 				ui.Button("保存并应用").OnClick(func() { a.applyDNSForm() })

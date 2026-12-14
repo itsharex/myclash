@@ -75,7 +75,9 @@ func (a *App) pageProxies() {
 	t := a.theme()
 	a.startLivePulse()
 
-	ui.Column().Style(s.Gap(12)).Children(func() {
+	// 整页必须有界：Column 撑满内容区，中间那一行 Grow 且 MinHeight(0)，
+	// 左栏的 List 才有可滚动的剩余高度，而不是被内容撑成无限长。
+	ui.Column().Style(s.Gap(12), s.Height(s.Fill), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Column().Style(s.Gap(2)).Children(func() {
 				ui.Text("代理").Style(s.FontSize(a.fsHead(24)), s.FontWeight(s.Bold), s.TextColor(t.Text))
@@ -100,7 +102,7 @@ func (a *App) pageProxies() {
 				Style(s.FontSize(a.fs(12)), s.TextColor(t.Danger))
 		})
 
-		ui.Row().Style(s.Gap(12), s.Align(s.Stretch), s.Grow(1), s.MinHeight(320)).Children(func() {
+		ui.Row().Style(s.Gap(12), s.Align(s.Stretch), s.Grow(1), s.MinHeight(0)).Children(func() {
 			a.proxyList(t)
 			a.proxyDetail(t)
 		})
@@ -115,7 +117,7 @@ func (a *App) proxySortSeg() {
 // proxyList 是左栏：组一行，展开的组下面跟它的节点。
 func (a *App) proxyList(t *ui.Theme) {
 	rows := ui.NewMemoFunc(a.proxyRows, sameProxyRows)
-	ui.Column().Style(s.Width(300), s.Height(s.Fill), s.Padding(6), s.Gap(4),
+	ui.Column().Style(s.Width(320), s.Height(s.Fill), s.MinHeight(0), s.Padding(6), s.Gap(4),
 		s.Radius(t.Radius), s.Background(t.Surface), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
 		ui.Text("组与节点").Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.Padding(2, 6))
 
@@ -123,7 +125,7 @@ func (a *App) proxyList(t *ui.Theme) {
 		list.SelectMany(proxySel)
 		list.RowHeight(32)
 		list.OnActivate(func(r proxyRow) { a.activateProxyRow(r) })
-		list.Style(s.Grow(1))
+		list.Style(s.Grow(1), s.MinHeight(0))
 
 		ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
 			ui.Text("没有匹配的组或节点。").Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.Padding(4, 6))
@@ -319,12 +321,10 @@ func (a *App) proxyDetail(t *ui.Theme) {
 	ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Padding(14), s.Gap(10),
 		s.Radius(t.Radius), s.Background(t.Surface), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
 		ui.Dynamic(func() {
+			// 右栏永远展示"组 + 组里所有节点卡片"：点节点也回到它所在的组，
+			// 不做第二层详情，省得点来点去看不到全貌。
 			r := a.proxySelected()
-			if r.Name == "" {
-				a.proxyGroupDetail(t, r.Group)
-				return
-			}
-			a.proxyNodeDetail(t, r)
+			a.proxyGroupDetail(t, r.Group)
 		})
 	})
 }
@@ -348,35 +348,101 @@ func (a *App) proxyGroupDetail(t *ui.Theme, group string) {
 		ui.Text("从左侧选择代理组或节点。").Style(s.FontSize(a.fs(12)), s.TextColor(t.TextMuted))
 		return
 	}
-	ui.Column().Style(s.Gap(10)).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(group).Style(s.FontSize(a.fsHead(18)), s.FontWeight(s.Bold), s.TextColor(t.Text))
-			ui.Text(func() string {
-				proxy, ok := a.us.Proxies.Peek()[group]
-				if !ok {
-					return ""
+	current := func() string {
+		livePulse.Get()
+		return a.us.Proxies.Peek()[group].Now
+	}
+	nodes := func() []string {
+		livePulse.Get()
+		proxy, ok := a.us.Proxies.Peek()[group]
+		if !ok {
+			return nil
+		}
+		all := append([]string(nil), proxy.All...)
+		if proxySort.Get() == 1 {
+			// 只有按延迟排时才付出加锁读延迟的代价。
+			byDelay := func(name string) int {
+				if ms, ok := a.delayFor(name); ok {
+					return ms
 				}
-				return proxy.Type
+				return 1 << 30
+			}
+			sort.SliceStable(all, func(i, j int) bool { return byDelay(all[i]) < byDelay(all[j]) })
+		}
+		return all
+	}
+	ui.Column().Style(s.Gap(10), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(group).Style(s.FontSize(a.fsHead(18)), s.FontWeight(s.Bold), s.TextColor(t.Text), s.SingleLine(true))
+			ui.Text(func() string {
+				return a.us.Proxies.Peek()[group].Type
 			}).Style(s.FontSize(a.fs(10)), s.TextColor(t.TextMuted), s.Padding(2, 6),
 				s.Background(t.SurfaceHover), s.Radius(6))
-		})
-		ui.Text(func() string {
-			livePulse.Get()
-			proxy, ok := a.us.Proxies.Peek()[group]
-			if !ok {
-				return "这个组不在当前配置里"
-			}
-			return fmt.Sprintf("当前节点：%s · %d 个节点", proxy.Now, len(proxy.All))
-		}).Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted))
-		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+			ui.Spacer()
 			ui.Button("测延迟").OnClick(func() { a.testGroupDelay(group) })
-			ui.Button("测速当前节点").OnClick(func() {
-				proxy, ok := a.us.Proxies.Peek()[group]
-				if ok && proxy.Now != "" {
-					a.testSpeed(group, proxy.Now)
+			ui.Button("测速当前").OnClick(func() {
+				if name := current(); name != "" {
+					a.testSpeed(group, name)
 				}
 			})
-			ui.Button("展开/收起").OnClick(func() { a.toggleProxyGroup(group) })
+		})
+		ui.Text(func() string {
+			proxy := a.us.Proxies.Get()[group]
+			return fmt.Sprintf("当前 %s · %d 个节点", proxy.Now, len(proxy.All))
+		}).Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.SingleLine(true))
+
+		// 节点以卡片形式排成可滚动的列表：点一行就是切到该节点，右侧各自
+		// 有测延迟 / 测速，全部在后台跑。
+		list := ui.List(nodes, func(name string) string { return name }, func(name string, r ui.ListRow) {
+			a.proxyNodeCard(t, group, name)
+		})
+		list.RowHeight(64)
+		list.Style(s.Grow(1), s.MinHeight(0))
+		list.OnActivate(func(name string) { a.selectProxy(group, name) })
+	})
+}
+
+// proxyNodeCard 是组里的一个节点卡片：名字、使用中标记、延迟与测速读数，
+// 右侧是这一节点自己的动作。
+func (a *App) proxyNodeCard(t *ui.Theme, group, name string) {
+	current := func() bool {
+		livePulse.Get()
+		return a.proxyIsCurrent(proxyRow{Group: group, Name: name})
+	}
+	ui.Row().Style(
+		s.Gap(12), s.Align(s.Center), s.Padding(10, 12), s.Radius(t.Radius),
+		s.BorderWidth(1),
+		s.BorderColor(func() s.Color {
+			if current() {
+				return t.Accent
+			}
+			return t.Border
+		}),
+		s.Background(func() s.Color {
+			if current() {
+				return t.Selection
+			}
+			return t.SurfaceHover
+		}),
+		s.Hover(s.BorderColor(t.Accent)),
+		s.Cursor(s.CursorPointer),
+	).Children(func() {
+		ui.Column().Style(s.Gap(2), s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(name).Style(s.FontSize(a.fs(13)), s.FontWeight(s.Bold), s.SingleLine(true), s.TextColor(t.Text))
+				ui.Show(current, func() {
+					ui.Text("使用中").Style(s.FontSize(a.fs(10)), s.TextColor(t.AccentText),
+						s.Padding(1, 6), s.Background(t.Accent), s.Radius(6))
+				})
+			})
+			ui.Text(func() string {
+				livePulse.Get()
+				return a.proxyDelayText(name) + " · " + a.proxySpeedText(name)
+			}).Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.SingleLine(true))
+		})
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			ui.Button("测延迟").OnClick(func() { a.testDelay(name) })
+			ui.Button("测速").OnClick(func() { a.testSpeed(group, name) })
 		})
 	})
 }

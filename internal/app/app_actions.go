@@ -227,6 +227,7 @@ func (a *App) syncProfile(uid string) {
 	a.errMsg = ""
 	a.mu.Unlock()
 	a.invalidate()
+	a.updateUI(func() { a.us.SetSync(uid, "syncing") })
 	go func() {
 		_, err := a.profiles.Sync(context.Background(), uid)
 		a.updateUI(func() {
@@ -234,8 +235,10 @@ func (a *App) syncProfile(uid string) {
 			a.busy = false
 			if err != nil {
 				a.errMsg = err.Error()
+				a.us.SetSync(uid, "失败："+err.Error())
 			} else {
 				a.status = "订阅已同步"
+				a.us.SetSync(uid, "ok")
 			}
 			a.mu.Unlock()
 		})
@@ -593,4 +596,31 @@ func (a *App) toggleConnPaused() {
 	a.connFrozenVersion++
 	a.connPaused = true
 	a.invalidateConnCache()
+}
+
+// syncAllProfiles 一键同步全部订阅：全程后台串行，一份一份地写状态，界面只收
+// 信号。某一份失败只标它自己，不影响其余订阅。
+func (a *App) syncAllProfiles() {
+	list := a.profiles.List()
+	go func() {
+		for _, prof := range list {
+			if prof.Source != "subscription" || prof.URL == "" {
+				continue
+			}
+			uid := prof.UID
+			a.updateUI(func() { a.us.SetSync(uid, "syncing") })
+			_, err := a.profiles.Sync(context.Background(), uid)
+			if err != nil {
+				msg := err.Error()
+				if r := []rune(msg); len(r) > 36 {
+					msg = string(r[:36]) + "…"
+				}
+				a.updateUI(func() { a.us.SetSync(uid, "失败："+msg) })
+			} else {
+				a.updateUI(func() { a.us.SetSync(uid, "ok") })
+			}
+			a.invalidate()
+		}
+		a.invalidate()
+	}()
 }

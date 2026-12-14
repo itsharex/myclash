@@ -45,3 +45,27 @@ func TestPublishGranularity(t *testing.T) {
 		t.Fatalf("unchanged value woke readers: calls = %d", modeCalls)
 	}
 }
+
+// TestPublishSitesSameLengthNotifies 锁住一个真实 bug：连通性结果永远是 7 条，
+// 如果相等判断只看长度，第二轮回填就被当成“没变”，界面永远停在占位值上。
+func TestPublishSitesSameLengthNotifies(t *testing.T) {
+	st := New()
+	calls := 0
+	seen := ui.NewMemoFunc(func() []SiteResult {
+		calls++
+		return st.SiteResults.Get()
+	}, nil)
+	_ = seen.Get()
+
+	st.PublishSites([]SiteResult{{Name: "Google"}}, true)
+	_ = seen.Get()
+	st.PublishSites([]SiteResult{{Name: "Google", OK: true, MS: 120}}, false)
+	_ = seen.Get()
+
+	if calls < 3 {
+		t.Fatalf("site results with the same length did not notify: calls = %d", calls)
+	}
+	if got := st.SiteResults.Peek(); len(got) != 1 || !got[0].OK || got[0].MS != 120 {
+		t.Fatalf("site results = %+v", got)
+	}
+}

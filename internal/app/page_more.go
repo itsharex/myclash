@@ -25,7 +25,7 @@ var connColumns = []ui.TableColumn{
 	{Title: "上传", Width: 78, Align: style.End},
 	{Title: "下载", Width: 78, Align: style.End},
 	{Title: "时长", Width: 70, Align: style.End},
-	{Title: "操作", Width: 116, Align: style.End},
+	{Title: "操作", Width: 150, Align: style.End},
 }
 
 // 页面自己的检索、排序与暂停是这一页的事，不塞回 App 的互斥字段：它们只影响
@@ -122,7 +122,8 @@ func (a *App) pageConnections() {
 			Style(style.FontSize(bodyPx(t, 11)), style.TextColor(t.TextMuted))
 	})
 
-	ui.Column().Style(style.Height(520), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
+	// 撑满剩余高度：表格自己滚动，窗口多高就用多高，不再留一大片空白。
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
 		ui.Table(rows, func(c core.Connection) string { return c.ID }, connColumns, func(c core.Connection, col int) {
 			switch col {
 			case 0:
@@ -162,7 +163,7 @@ func (a *App) pageConnections() {
 		}).Select(connSelected).RowLabel(connHost).Label("连接").OnActivate(func(c core.Connection) {
 			a.us.ConnDetailID.Set(c.ID)
 			a.us.ConnDetailOpen.Set(true)
-		})
+		}).Style(style.Grow(1), style.MinHeight(0))
 	})
 	a.connectionDetailModal()
 }
@@ -219,7 +220,7 @@ func (a *App) pageRules() {
 	ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
 		ui.Text("没有匹配的规则。").Style(style.TextColor(t.TextMuted))
 	})
-	ui.Column().Style(style.Height(520), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
 		ui.Table(rows, ruleKey, ruleColumns, func(rule core.Rule, col int) {
 			switch col {
 			case 0:

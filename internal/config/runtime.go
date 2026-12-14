@@ -222,6 +222,10 @@ func inject(doc map[string]any, opts Options) {
 	} {
 		delete(doc, key)
 	}
+	// geo 数据是常驻内存的大头：memconservative 用 mmap 按需映射，而不是把
+	// 整个 geoip/geosite 读进堆里；也不自动下载更新（那是启动时的额外峰值）。
+	doc["geodata-loader"] = "memconservative"
+	doc["geo-auto-update"] = false
 	doc["unified-delay"] = opts.Advanced.UnifiedDelay
 	doc["tcp-concurrent"] = opts.Advanced.TCPConcurrent
 	doc["find-process-mode"] = opts.Advanced.FindProcessMode

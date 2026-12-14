@@ -46,6 +46,9 @@ type State struct {
 	SiteResults *ui.Signal[[]SiteResult]
 	SiteTesting *ui.Signal[bool]
 
+	// —— 订阅同步状态：uid → "syncing" / "ok" / "失败：…" ——
+	SyncState *ui.Signal[map[string]string]
+
 	// —— 设置与配置（低频）——
 	Settings       *ui.Signal[settings.Settings]
 	Profiles       *ui.Signal[[]config.Profile]
@@ -94,23 +97,24 @@ func New() *State {
 
 		Up:      ui.NewSignal(int64(0)),
 		Down:    ui.NewSignal(int64(0)),
-		History: ui.NewSignalFunc([]core.RateSample(nil), sameLen[core.RateSample]),
+		History: ui.NewSignalFunc([]core.RateSample(nil), nil),
 
-		Proxies: ui.NewSignalFunc(map[string]core.Proxy(nil), func(a, b map[string]core.Proxy) bool { return len(a) == len(b) && sameKeys(a, b) }),
-		Groups:  ui.NewSignalFunc([]string(nil), sameLen[string]),
-		Rules:   ui.NewSignalFunc([]core.Rule(nil), sameLen[core.Rule]),
+		Proxies: ui.NewSignalFunc(map[string]core.Proxy(nil), nil),
+		Groups:  ui.NewSignalFunc([]string(nil), nil),
+		Rules:   ui.NewSignalFunc([]core.Rule(nil), nil),
 
-		Connections: ui.NewSignalFunc([]core.Connection(nil), sameLen[core.Connection]),
+		Connections: ui.NewSignalFunc([]core.Connection(nil), nil),
 		ConnUp:      ui.NewSignal(int64(0)),
 		ConnDown:    ui.NewSignal(int64(0)),
 
-		Logs: ui.NewSignalFunc([]core.LogEntry(nil), sameLen[core.LogEntry]),
+		Logs: ui.NewSignalFunc([]core.LogEntry(nil), nil),
 
-		SiteResults: ui.NewSignalFunc([]SiteResult(nil), sameLen[SiteResult]),
+		SiteResults: ui.NewSignalFunc([]SiteResult(nil), nil),
 		SiteTesting: ui.NewSignal(false),
 
+		SyncState:      ui.NewSignalFunc(map[string]string(nil), nil),
 		Settings:       ui.NewSignalFunc(settings.Settings{}, nil),
-		Profiles:       ui.NewSignalFunc([]config.Profile(nil), sameLen[config.Profile]),
+		Profiles:       ui.NewSignalFunc([]config.Profile(nil), nil),
 		CurrentProfile: ui.NewSignal(""),
 
 		Page:    ui.NewSignal("overview"),
@@ -125,7 +129,7 @@ func New() *State {
 		FontFactor:  ui.NewSignal(float32(1)),
 
 		ProxySearch:      ui.NewSignal(""),
-		ProxyExpanded:    ui.NewSignalFunc(map[string]bool(nil), func(a, b map[string]bool) bool { return len(a) == len(b) && sameKeys(a, b) }),
+		ProxyExpanded:    ui.NewSignalFunc(map[string]bool(nil), nil),
 		ScrollProxyGroup: ui.NewSignal(""),
 		LogsPaused:       ui.NewSignal(false),
 		SettingsSection:  ui.NewSignal(0),
@@ -136,22 +140,8 @@ func New() *State {
 		PaletteIndex:     ui.NewSignal(0),
 		BaseEdit:         ui.NewSignal(""),
 		UWPBusy:          ui.NewSignal(false),
-		UWPItems:         ui.NewSignalFunc([]string(nil), sameLen[string]),
+		UWPItems:         ui.NewSignalFunc([]string(nil), nil),
 	}
-}
-
-func sameLen[T any](a, b []T) bool { return len(a) == len(b) }
-
-//nolint:unused // used by PublishSettings/PublishProfiles below
-
-
-func sameKeys[V any](a, b map[string]V) bool {
-	for k := range a {
-		if _, ok := b[k]; !ok {
-			return false
-		}
-	}
-	return true
 }
 
 // Publish 把一份内核快照写成信号。只在 UI 线程调用（App 走 win.Update）。
@@ -214,4 +204,18 @@ type SiteResult struct {
 func (s *State) PublishSites(results []SiteResult, testing bool) {
 	s.SiteResults.Set(results)
 	setIf(s.SiteTesting, testing)
+}
+
+// SetSync 记录一份订阅的同步状态。空字符串表示清掉（恢复成没有状态）。
+func (s *State) SetSync(uid, state string) {
+	next := make(map[string]string, len(s.SyncState.Peek()))
+	for k, v := range s.SyncState.Peek() {
+		next[k] = v
+	}
+	if state == "" {
+		delete(next, uid)
+	} else {
+		next[uid] = state
+	}
+	s.SyncState.Set(next)
 }

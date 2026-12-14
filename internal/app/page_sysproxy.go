@@ -25,8 +25,6 @@ func (a *App) pageSysProxy() {
 	ui.Column().Style(s.Gap(12)).Children(func() {
 		ui.Column().Style(s.Gap(2)).Children(func() {
 			ui.Text("系统代理").Style(s.FontSize(a.fsHead(24)), s.FontWeight(s.Bold), s.TextColor(t.Text))
-			ui.Text("写入当前用户的系统代理设置；退出时恢复原值").
-				Style(s.FontSize(a.fs(12)), s.TextColor(t.TextMuted))
 		})
 
 		ui.Show(func() bool { return a.us.ErrMsg.Get() != "" }, func() {
@@ -57,8 +55,6 @@ func (a *App) pageSysProxy() {
 
 			ui.Show(func() bool { return sysProxyModeSig.Get() == 1 }, func() {
 				ui.Column().Style(s.Gap(2)).Children(func() {
-					ui.Text("PAC 由本机 127.0.0.1 提供，按绕过列表和 mixed 端口生成。").
-						Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted))
 					ui.Show(func() bool { return a.pacURL != "" }, func() {
 						ui.Text(func() string { return "PAC：" + a.pacURL }).
 							Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.SingleLine(true))
@@ -82,8 +78,6 @@ func (a *App) pageSysProxy() {
 			})
 		})
 
-		ui.Text("Windows 使用 WinINet；macOS 使用 networksetup；Linux 使用 GNOME gsettings。其他桌面环境会提示不支持。").
-			Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted))
 	})
 }
 
