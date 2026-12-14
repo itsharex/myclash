@@ -46,6 +46,12 @@ type State struct {
 	SiteResults *ui.Signal[[]SiteResult]
 	SiteTesting *ui.Signal[bool]
 
+	// —— 编辑与重命名：界面显隐由它们驱动 ——
+	EditorUID  *ui.Signal[string]
+	RenameOpen *ui.Signal[bool]
+	RenameUID  *ui.Signal[string]
+	RenameText *ui.Signal[string]
+
 	// —— 内存账单（手动刷新）——
 	MemReport *ui.Signal[string]
 
@@ -115,6 +121,10 @@ func New() *State {
 		SiteResults: ui.NewSignalFunc([]SiteResult(nil), nil),
 		SiteTesting: ui.NewSignal(false),
 
+		EditorUID:      ui.NewSignal(""),
+		RenameOpen:     ui.NewSignal(false),
+		RenameUID:      ui.NewSignal(""),
+		RenameText:     ui.NewSignal(""),
 		MemReport:      ui.NewSignal(""),
 		SyncState:      ui.NewSignalFunc(map[string]string(nil), nil),
 		Settings:       ui.NewSignalFunc(settings.Settings{}, nil),

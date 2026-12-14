@@ -314,10 +314,35 @@ func sortedGroups(snap core.Snapshot) []string {
 
 func (a *App) pageProfiles() {
 	t := a.theme()
-	ui.Show(func() bool { return a.baseUID != "" },
+	ui.Show(func() bool { return a.us.EditorUID.Get() != "" },
 		func() { a.pageProfileEditor() },
 		func() { a.profilesBody(t) },
 	)
+	a.renameModal(t)
+}
+
+// renameModal 是重命名弹窗：输入、保存、取消都在一个正经的对话框里，不再挤在
+// 卡片里把按钮顶出边界。
+func (a *App) renameModal(t *ui.Theme) {
+	ui.DialogBase(a.us.RenameOpen, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.45)))
+		panel.Style(s.Width(420), s.Padding(18), s.Gap(12), s.Radius(t.Radius+6),
+			s.Background(t.Background), s.BorderWidth(1), s.BorderColor(t.Border))
+		ui.Text("重命名订阅").Style(s.FontSize(a.fsHead(16)), s.FontWeight(s.Bold), s.TextColor(t.Text))
+		ui.Form(func() {
+			ui.Field("新名称", func() {
+				ui.TextInput(a.us.RenameText).Style(s.Width(s.Fill))
+			})
+		})
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			ui.Button("取消").OnClick(func() {
+				a.us.RenameOpen.Set(false)
+				a.us.RenameUID.Set("")
+				a.invalidate()
+			})
+			ui.PrimaryButton("保存").OnClick(func() { a.saveRename() })
+		})
+	})
 }
 
 func (a *App) profilesBody(t *ui.Theme) {
@@ -328,8 +353,6 @@ func (a *App) profilesBody(t *ui.Theme) {
 
 	subURL := ui.NewSignal(a.subURL)
 	ui.Effect(func() { a.subURL = subURL.Get() })
-	renameText := ui.NewSignal(a.renameText)
-	ui.Effect(func() { a.renameText = renameText.Get() })
 
 	widgets.Card(t).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -395,16 +418,6 @@ func (a *App) profilesBody(t *ui.Theme) {
 								ui.Button("启用").OnClick(func() { a.selectProfile(prof.UID) })
 								ui.Button("删除").OnClick(func() { a.deleteProfile(prof.UID) })
 							})
-						})
-					})
-					ui.Show(func() bool { return a.renameUID == prof.UID }, func() {
-						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-							ui.Form(func() {
-								ui.Field("新名称", func() { ui.TextInput(renameText).Style(s.Width(260)) })
-							})
-							ui.Button("保存").Style(s.Background(t.Accent), s.TextColor(t.AccentText)).
-								OnClick(func() { a.saveRename() })
-							ui.Button("取消").OnClick(func() { a.renameUID = "" })
 						})
 					})
 					ui.Textf("更新于 %s", prof.UpdatedAt.Format("2006-01-02 15:04")).

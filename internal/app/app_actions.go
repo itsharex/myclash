@@ -250,20 +250,25 @@ func (a *App) syncProfile(uid string) {
 }
 
 func (a *App) beginRename(uid, name string) {
-	a.renameUID = uid
-	a.renameText = name
+	// 走信号：普通字段赋值不通知界面，行内编辑器会"点不出来"。
+	a.us.RenameUID.Set(uid)
+	a.us.RenameText.Set(name)
+	a.us.RenameOpen.Set(true)
+	a.invalidate()
 }
 
 func (a *App) saveRename() {
-	if a.renameUID == "" || strings.TrimSpace(a.renameText) == "" {
+	uid, name := a.us.RenameUID.Peek(), strings.TrimSpace(a.us.RenameText.Peek())
+	if uid == "" || name == "" {
 		return
 	}
-	if err := a.profiles.Rename(a.renameUID, strings.TrimSpace(a.renameText)); err != nil {
+	if err := a.profiles.Rename(uid, name); err != nil {
 		a.setError(err)
 		return
 	}
-	a.renameUID = ""
-	a.renameText = ""
+	a.us.RenameOpen.Set(false)
+	a.us.RenameUID.Set("")
+	a.us.RenameText.Set("")
 	a.invalidate()
 }
 

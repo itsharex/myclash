@@ -478,10 +478,23 @@ func (a *App) proxyNodeCard(t *ui.Theme, group, name string) {
 		ui.Column().Style(s.Gap(2), s.Grow(1), s.MinHeight(0)).Children(func() {
 			// 选中状态已经由蓝边和底色说清楚了，不再加"使用中"标签。
 			ui.Text(name).Style(s.FontSize(a.fs(13)), s.FontWeight(s.Bold), s.SingleLine(true), s.TextColor(t.Text))
-			ui.Text(func() string {
-				livePulse.Get()
-				return a.proxyDelayText(name) + " · " + a.proxySpeedText(name)
-			}).Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.SingleLine(true))
+			// 延迟与测速分开上色：一眼能看出哪个节点快、哪个在拖后腿。
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string {
+					livePulse.Get()
+					return a.proxyDelayText(name)
+				}).Style(s.FontSize(a.fs(11)), s.SingleLine(true), s.TextColor(func() s.Color {
+					livePulse.Get()
+					return a.proxyDelayColor(t, name)
+				}))
+				ui.Text(func() string {
+					livePulse.Get()
+					return a.proxySpeedText(name)
+				}).Style(s.FontSize(a.fs(11)), s.SingleLine(true), s.TextColor(func() s.Color {
+					livePulse.Get()
+					return a.proxySpeedColor(t, name)
+				}))
+			})
 		})
 		ui.Row().Style(s.Gap(6)).Children(func() {
 			ui.Button("测延迟").OnClick(func() { a.testDelay(name) })
@@ -569,16 +582,33 @@ func (a *App) proxySpeedText(name string) string {
 	return "未测速"
 }
 
-// proxyDelayColor 按阈值给延迟上色。
+// proxyDelayColor 按延迟分档上色：<100ms 绿、<200ms 黄、更慢红；超时红，
+// 没测过保持次要灰。
 func (a *App) proxyDelayColor(t *ui.Theme, name string) s.Color {
 	ms, ok := a.delayFor(name)
 	switch {
 	case !ok:
+		// 超时、失败、没测过：一律灰，不拿红色制造焦虑。
 		return t.TextMuted.Alpha(0.7)
-	case ms >= 500:
-		return t.Danger
-	case ms >= 200:
+	case ms < 100:
+		return t.Success
+	case ms < 200:
 		return t.Warning
 	}
-	return t.Success
+	return t.Danger
+}
+
+// proxySpeedColor 按速度分档上色：越快越绿。
+func (a *App) proxySpeedColor(t *ui.Theme, name string) s.Color {
+	if mbps, ok := a.speedFor(name); ok {
+		switch {
+		case mbps >= 20:
+			return t.Success
+		case mbps >= 5:
+			return t.Warning
+		}
+		return t.Danger
+	}
+	// 测速失败或没测过：灰。
+	return t.TextMuted
 }

@@ -15,19 +15,20 @@ func (a *App) openProfileEditor(uid string) {
 	buf := editor.NewBuffer(string(raw))
 	buf.SetLanguage(editor.LanguageFor("profile.yaml"))
 	a.baseEdit = &editor.State{Buffer: buf}
-	a.baseUID = uid
+	a.us.EditorUID.Set(uid)
+	a.invalidate()
 }
 
 func (a *App) pageProfileEditor() {
 	t := a.theme()
 	meta, ok := a.profiles.CurrentMeta()
-	name := a.baseUID
-	if ok && meta.UID == a.baseUID {
+	name := a.us.EditorUID.Peek()
+	if ok && meta.UID == a.us.EditorUID.Peek() {
 		name = meta.Name
 	}
 	ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 		ui.Button("返回").OnClick(func() {
-			a.baseUID = ""
+			a.us.EditorUID.Set("")
 			a.baseEdit = nil
 			a.invalidate()
 		})
@@ -49,16 +50,16 @@ func (a *App) pageProfileEditor() {
 }
 
 func (a *App) saveBaseProfile() {
-	if a.baseEdit == nil || a.baseUID == "" {
+	if a.baseEdit == nil || a.us.EditorUID.Peek() == "" {
 		return
 	}
 	raw := a.baseEdit.Buffer.String()
-	if err := a.profiles.SaveRaw(a.baseUID, []byte(raw)); err != nil {
+	if err := a.profiles.SaveRaw(a.us.EditorUID.Peek(), []byte(raw)); err != nil {
 		a.setError(err)
 		return
 	}
-	uid := a.baseUID
-	a.baseUID = ""
+	uid := a.us.EditorUID.Peek()
+	a.us.EditorUID.Set("")
 	a.baseEdit = nil
 	if a.profiles.Selected() == uid && a.us.Started.Get() {
 		a.restartCore()
