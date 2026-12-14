@@ -42,6 +42,10 @@ type State struct {
 	// —— 日志（高频）——
 	Logs *ui.Signal[[]core.LogEntry]
 
+	// —— 连通性测试（手动触发，逐站点回填）——
+	SiteResults *ui.Signal[[]SiteResult]
+	SiteTesting *ui.Signal[bool]
+
 	// —— 设置与配置（低频）——
 	Settings       *ui.Signal[settings.Settings]
 	Profiles       *ui.Signal[[]config.Profile]
@@ -101,6 +105,9 @@ func New() *State {
 		ConnDown:    ui.NewSignal(int64(0)),
 
 		Logs: ui.NewSignalFunc([]core.LogEntry(nil), sameLen[core.LogEntry]),
+
+		SiteResults: ui.NewSignalFunc([]SiteResult(nil), sameLen[SiteResult]),
+		SiteTesting: ui.NewSignal(false),
 
 		Settings:       ui.NewSignalFunc(settings.Settings{}, nil),
 		Profiles:       ui.NewSignalFunc([]config.Profile(nil), sameLen[config.Profile]),
@@ -192,4 +199,19 @@ func (s *State) PublishShell(dark bool, opacity float64, font float32) {
 	setIf(s.Dark, dark)
 	setIf(s.CardOpacity, opacity)
 	setIf(s.FontFactor, font)
+}
+
+// SiteResult 是一次连通性探测的结果。界面只读它，不关心探测怎么发起。
+type SiteResult struct {
+	Name string
+	OK   bool
+	MS   int64
+	Err  string
+}
+
+// PublishSites 发布一轮连通性测试的进度：每回来一个站点就发布一次，卡片跟着
+// 逐个亮起来，而不是等全部结束。
+func (s *State) PublishSites(results []SiteResult, testing bool) {
+	s.SiteResults.Set(results)
+	setIf(s.SiteTesting, testing)
 }

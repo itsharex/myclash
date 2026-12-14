@@ -19,8 +19,8 @@ type paletteItem struct {
 func (a *App) paletteItems() []paletteItem {
 	nav := func(id, label, path string) paletteItem {
 		return paletteItem{id: id, label: "页面 · " + label, hint: path, keywords: strings.TrimPrefix(path, "/") + " " + label, run: func() {
+			// 外壳只跟 a.us.Page，setPage 就够了；router 在 1.0 里已不参与导航。
 			a.setPage(strings.TrimPrefix(path, "/"))
-			a.router.Push(path)
 		}}
 	}
 	return []paletteItem{

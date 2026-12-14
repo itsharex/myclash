@@ -7,17 +7,19 @@ import (
 
 // 品牌色。全部落在官方 ui.Theme 的字段上——页面只用主题 token（t.Text、
 // t.Surface、t.Border…），不再有第二套调色板。
-func brandColors(dark bool) (ground, ink, inkMuted, accent, accentHover, accentPressed, hairline, wash, washStrong s.Color, danger, warning, success s.Color) {
+func brandColors(dark bool) (ground, ink, inkMuted, accent, accentHover, accentPressed, hairline s.Color, danger, warning, success s.Color) {
 	if dark {
 		return s.Hex("#141418"), s.Hex("#f2f2f5"), s.Hex("#b6b6c0"),
 			s.Hex("#6b93ff"), s.Hex("#82a3ff"), s.Hex("#5b82ee"),
-			s.RGBA(255, 255, 255, 0.08), s.RGBA(255, 255, 255, 0.06), s.RGBA(255, 255, 255, 0.10),
+			s.RGBA(255, 255, 255, 0.08),
 			s.Hex("#ff6961"), s.Hex("#f0a33a"), s.Hex("#27a644")
 	}
-	return s.Hex("#eceef4"), s.Hex("#1d1d1f"), s.Hex("#6e6e78"),
-		s.Hex("#3b6cf6"), s.Hex("#527ef7"), s.Hex("#2f5ddb"),
-		s.RGBA(0, 0, 0, 0.07), s.RGBA(0, 0, 0, 0.04), s.RGBA(0, 0, 0, 0.07),
-		s.Hex("#d93a35"), s.Hex("#c27b0f"), s.Hex("#22863a")
+	// 浅色不是深色的反相：窗口浅灰、卡片纯白，墨要够黑、线要够实，
+	// 否则压在磨砂上会糊成一片。
+	return s.Hex("#eef0f5"), s.Hex("#16171a"), s.Hex("#54565f"),
+		s.Hex("#2f5fe0"), s.Hex("#4776ef"), s.Hex("#244fc4"),
+		s.RGBA(0, 0, 0, 0.12),
+		s.Hex("#c62f2a"), s.Hex("#a86400"), s.Hex("#1c7a33")
 }
 
 // theme 是本窗口的主题：官方 *ui.Theme，颜色来自品牌值，尺寸来自用户的密度
@@ -27,7 +29,7 @@ func (a *App) theme() *ui.Theme {
 	if a.dark {
 		th = ui.DarkTheme()
 	}
-	ground, ink, inkMuted, accent, accentHover, accentPressed, hairline, wash, washStrong, danger, warning, success := brandColors(a.dark)
+	ground, ink, inkMuted, accent, accentHover, accentPressed, hairline, danger, warning, success := brandColors(a.dark)
 	th.Dark = a.dark
 	th.Background = ground
 	th.Text = ink
@@ -35,7 +37,16 @@ func (a *App) theme() *ui.Theme {
 	th.Border = hairline
 	th.Accent, th.AccentHover, th.AccentPressed, th.AccentText = accent, accentHover, accentPressed, s.Hex("#ffffff")
 	th.Danger, th.Warning, th.Success = danger, warning, success
-	th.Surface, th.SurfaceHover, th.SurfacePressed = wash, washStrong, washStrong
+	if a.dark {
+		th.Surface = s.RGBA(255, 255, 255, 0.06)
+		th.SurfaceHover = s.RGBA(255, 255, 255, 0.10)
+		th.SurfacePressed = s.RGBA(255, 255, 255, 0.14)
+	} else {
+		// 浅色下卡片必须是实白：半透明洗色压在磨砂上会变成脏灰。
+		th.Surface = s.Hex("#ffffff")
+		th.SurfaceHover = s.Hex("#f3f5f9")
+		th.SurfacePressed = s.Hex("#e9ecf2")
+	}
 	if a.dark {
 		th.Selection = s.RGBA(107, 147, 255, 0.25)
 		th.Focus = s.RGBA(107, 147, 255, 0.65)

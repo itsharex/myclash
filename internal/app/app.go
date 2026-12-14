@@ -23,12 +23,8 @@ import (
 	"myclash/internal/uistate"
 )
 
-type siteResult struct {
-	Name string
-	OK   bool
-	MS   int64
-	Err  string
-}
+// siteResult 是连通性测试的结果，类型定义在 uistate 里——界面只认那份。
+type siteResult = uistate.SiteResult
 
 // App is the composition root: it owns the window, the core host, the profile
 // store and every page's shared state. Pages are methods on *App, so they can
@@ -334,7 +330,9 @@ func (a *App) shell(c *ui.Context) {
 	case set.UI.Preset == "glass" && !c.Vibrancy().Peek():
 		c.Root().Material(glass.Glass{Style: glass.Regular})
 	default:
-		c.Root().Style(style.Background(style.Transparent))
+		// 系统材质之上盖一层主题薄纱：纯透明在复杂壁纸上文字读不清，
+		// 70% 的底色既留住模糊，又保证对比度。
+		c.Root().Style(style.Background(t.Background.Alpha(0.70)))
 	}
 
 	bar := c.TitleBar()

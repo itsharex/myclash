@@ -178,7 +178,7 @@ func (a *App) overview(t *ui.Theme) {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text("当前配置").Style(s.FontWeight(s.Bold))
 				ui.Spacer()
-				ui.Button("管理").OnClick(func() { a.router.Push("/profiles") })
+				ui.Button("管理").OnClick(func() { a.setPage("profiles") })
 			})
 			ui.Show(func() bool { a.us.CurrentProfile.Get(); _, ok := a.profiles.CurrentMeta(); return ok }, func() {
 				current, _ := a.profiles.CurrentMeta()
@@ -217,7 +217,7 @@ func (a *App) overview(t *ui.Theme) {
 						}
 						a.proxyExpanded[group] = true
 						a.scrollProxyGroup = group
-						a.router.Push("/proxies")
+						a.setPage("proxies")
 					})
 				})
 				ui.Show(func() bool { return !ok }, func() {
@@ -237,44 +237,48 @@ func (a *App) overview(t *ui.Theme) {
 	})
 
 	widgets.Card(t).Children(func() {
-		results, testing := a.siteSnapshot()
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("连通性").Style(s.FontWeight(s.Bold))
-			ui.Text("常用站点可达性").
-				Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
-			ui.Spacer()
-			ui.Button(func() string {
-				if testing {
-					return "测试中…"
-				}
-				return "一键测试"
-			}).Disabled(testing).OnClick(func() { a.testSites() })
-		})
-		ui.Text("经过当前 mixed 端口；generate_204 按 204 校验，其余站点仅 200 才算可达。").
-			Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
-		ui.Show(func() bool { return len(results) == 0 }, func() {
-			ui.Text("尚未测试。点击「一键测试」检查 Google、YouTube、ChatGPT、GitHub 等站点。").
-				Style(s.TextColor(t.TextMuted))
-		})
-		ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(6)).Children(func() {
-			for _, r := range results {
-				r := r
-				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(6, 8), s.Radius(7), s.Background(t.Surface)).Children(func() {
-					ui.Text(r.Name).
-						Style(s.FontSize(func() float64 { return float64(a.fs(12)) }), s.FontWeight(s.Bold), s.SingleLine(true), s.Grow(1))
+		// 每回来一个站点就重画这张卡：Dynamic 订阅测试信号，不必整页重建。
+		ui.Dynamic(func() {
+			results := a.us.SiteResults.Get()
+			testing := a.us.SiteTesting.Get()
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text("连通性").Style(s.FontWeight(s.Bold))
+				ui.Text("常用站点可达性").
+					Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
+				ui.Spacer()
+				ui.Button(func() string {
 					if testing {
-						ui.Text("…").Style(s.TextColor(t.TextMuted))
-					} else if r.OK {
-						ui.Textf("%d ms", r.MS).
-							Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.FontWeight(s.Bold), s.TextColor(t.Success))
-					} else {
-						msg := siteShortError(r.Err)
-						ui.Text(msg).
-							Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.Danger), s.SingleLine(true)).
-							Tooltip(r.Err)
+						return "测试中…"
 					}
-				})
-			}
+					return "一键测试"
+				}).Disabled(testing).OnClick(func() { a.testSites() })
+			})
+			ui.Text("经过当前 mixed 端口；generate_204 按 204 校验，其余站点仅 200 才算可达。").
+				Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
+			ui.Show(func() bool { return len(results) == 0 }, func() {
+				ui.Text("尚未测试。点击「一键测试」检查 Google、YouTube、ChatGPT、GitHub 等站点。").
+					Style(s.TextColor(t.TextMuted))
+			})
+			ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(6)).Children(func() {
+				for _, r := range results {
+					r := r
+					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(6, 8), s.Radius(7), s.Background(t.Surface)).Children(func() {
+						ui.Text(r.Name).
+							Style(s.FontSize(func() float64 { return float64(a.fs(12)) }), s.FontWeight(s.Bold), s.SingleLine(true), s.Grow(1))
+						if testing {
+							ui.Text("…").Style(s.TextColor(t.TextMuted))
+						} else if r.OK {
+							ui.Textf("%d ms", r.MS).
+								Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.FontWeight(s.Bold), s.TextColor(t.Success))
+						} else {
+							msg := siteShortError(r.Err)
+							ui.Text(msg).
+								Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.Danger), s.SingleLine(true)).
+								Tooltip(r.Err)
+						}
+					})
+				}
+			})
 		})
 	})
 }
@@ -300,7 +304,7 @@ func (a *App) welcome(t *ui.Theme) {
 			}
 			ui.Row().Style(s.Gap(10)).Children(func() {
 				ui.Button("添加订阅").Style(s.Background(t.Accent), s.TextColor(t.AccentText)).
-					OnClick(func() { a.router.Push("/profiles") })
+					OnClick(func() { a.setPage("profiles") })
 				ui.Button("导入本地 YAML").OnClick(func() { a.importProfile() })
 			})
 			ui.Text("配置、连接、规则、日志与 DNS 工具都在左侧。").
@@ -342,24 +346,26 @@ func (a *App) profilesBody(t *ui.Theme) {
 			ui.Spacer()
 			ui.Button("导入本地 YAML").OnClick(func() { a.importProfile() })
 		})
+		// 输入框和「添加」放同一行：按钮跟着输入框走，不再孤零零挂在标签下面。
 		ui.Form(func() {
 			ui.Field("订阅链接", func() {
-				ui.TextInput(subURL).Placeholder("https://example.com/sub")
+				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+					ui.TextInput(subURL).Placeholder("https://example.com/sub").Style(s.Grow(1))
+					ui.Button("添加").
+						Style(s.Background(t.Accent), s.TextColor(t.AccentText), s.Height(30), s.Padding(0, 18)).
+						Disabled(func() bool { return a.isBusy() }).
+						OnClick(func() { a.addSubscription() })
+				})
 			})
-		})
-		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-			ui.Button("添加").Style(s.Background(t.Accent), s.TextColor(t.AccentText)).
-				Disabled(func() bool { return a.isBusy() }).
-				OnClick(func() { a.addSubscription() })
 		})
 	})
 
-	ui.Show(func() bool { a.us.Profiles.Get(); return len(a.profiles.List()) == 0 }, func() {
+	ui.Show(func() bool { return len(a.us.Profiles.Get()) == 0 }, func() {
 		ui.Text("还没有配置。添加订阅或导入本地 YAML 后，点「启用」开始代理。").Style(s.TextColor(t.TextMuted))
 	})
 
 	ui.For(
-		func() []config.Profile { a.us.Profiles.Get(); return a.profiles.List() },
+		func() []config.Profile { return a.us.Profiles.Get() },
 		func(prof config.Profile) string { return prof.UID },
 		func(prof config.Profile) {
 			widgets.Card(t).Children(func() {
@@ -498,45 +504,30 @@ func (a *App) settingsForm(t *ui.Theme) {
 func (a *App) settingsAppearance(t *ui.Theme) {
 	ui.Text(i18n.T("外观", "Appearance")).Style(s.FontSize(func() float64 { return float64(a.fs(15)) }), s.FontWeight(s.Bold))
 	ui.Text("材质").Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
-	preset := ui.NewSignal(a.presetIdx)
+	// 只留两种材质。旧版的"透明"完全透出桌面，壁纸复杂时文字根本读不清，已移除；
+	// 旧配置里的 transparent 一律归到液态玻璃。
+	initial := 0
+	if presets[clampIdx(a.presetIdx, len(presets))] == "solid" {
+		initial = 1
+	}
+	preset := ui.NewSignal(initial)
 	ui.Effect(func() {
-		if v := preset.Get(); v != a.presetIdx {
-			a.presetIdx = v
+		want := 0
+		if preset.Get() == 1 {
+			want = 2
+		}
+		if want != a.presetIdx {
+			a.presetIdx = want
 			a.applyAppearance()
 		}
 	})
-	ui.Segmented(preset, "液态玻璃", "透明", "实色")
-	ui.Text("液态玻璃模糊窗后内容；透明直接显示桌面；实色关闭透明，适合远程桌面。").
+	ui.Segmented(preset, "液态玻璃", "实色")
+	ui.Text("液态玻璃模糊窗后内容；实色关闭透明，适合远程桌面或复杂壁纸。").
 		Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 
-	mono := ui.NewSignal(a.monochromeIcons)
-	ui.Effect(func() {
-		if v := mono.Get(); v != a.monochromeIcons {
-			a.monochromeIcons = v
-			if err := a.settings.Update(func(st *settings.Settings) { st.UI.MonochromeIcons = v }); err != nil {
-				a.setError(err)
-			}
-			a.invalidate()
-		}
-	})
-	ui.Switch(mono, "侧栏图标使用单色")
+	// "侧栏图标使用单色"已移除：官方 Sidebar 自绘图标，这个开关早已不生效。
 
-	ui.Show(func() bool { return presets[clampIdx(a.presetIdx, len(presets))] != "solid" }, func() {
-		opa := ui.NewSignal(a.opacity)
-		ui.Effect(func() {
-			if v := opa.Get(); v != a.opacity {
-				a.opacity = v
-				a.applyAppearance()
-			}
-		})
-		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-			ui.Text("面板不透明度").
-				Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted), s.Width(120))
-			ui.Slider(opa, 0, 1).Style(s.Width(260))
-			ui.Text(func() string { return fmt.Sprintf("%.0f%%", opa.Get()*100) }).
-				Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted), s.Width(48))
-		})
-	})
+	// "面板不透明度"已移除：卡片底色现在由主题表面决定，这条滑块没有可见效果。
 
 	ui.Text("主题").Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 	themeIdx := ui.NewSignal(a.themeIdx)

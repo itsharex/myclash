@@ -119,14 +119,20 @@ func TestViewAppearanceModes(t *testing.T) {
 	page(a, "settings")
 	a.us.SettingsSection.Set(1) // appearance
 	tt := ui.NewTester(a.view, 1180, 760)
-	for _, want := range []string{"液态玻璃", "透明", "实色", "面板不透明度"} {
+	for _, want := range []string{"液态玻璃", "实色", "主题", "密度"} {
 		if !tt.HasText(want) {
 			t.Fatalf("appearance missing %q; texts=%q", want, tt.Texts())
 		}
 	}
-	for _, gone := range []string{"混合", "模糊档位（系统材质）"} {
+	// 已删除：完全透明的材质、失效的单色侧栏开关、没有可见效果的不透明度滑块。
+	for _, gone := range []string{"面板不透明度", "侧栏图标使用单色", "混合"} {
 		if tt.HasText(gone) {
 			t.Fatalf("legacy appearance option %q still shown", gone)
+		}
+	}
+	for _, txt := range tt.Texts() {
+		if txt == "透明" {
+			t.Fatal("legacy material option 透明 still shown as a segment")
 		}
 	}
 }

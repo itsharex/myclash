@@ -133,6 +133,8 @@ func (a *App) publish() {
 	}
 	a.us.PublishShell(a.dark, a.cardOpacity(), a.fontFactor())
 	a.publishPageState()
+	results, testing := a.siteSnapshot()
+	a.us.PublishSites(results, testing)
 }
 
 // invalidate 是状态变化的唯一出口：在 UI 线程发布一次，再让窗口重绘。一次
