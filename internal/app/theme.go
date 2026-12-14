@@ -42,11 +42,11 @@ func (a *App) theme() *ui.Theme {
 		th.SurfaceHover = s.RGBA(255, 255, 255, 0.10)
 		th.SurfacePressed = s.RGBA(255, 255, 255, 0.14)
 	} else {
-		// 浅色下卡片是"半透明的白"：能透出一点窗后材质，又和窗口底色拉开层次。
-		// 纯白会把磨砂彻底盖住，看起来就是一整片死白。
-		th.Surface = s.RGBA(255, 255, 255, 0.62)
-		th.SurfaceHover = s.RGBA(255, 255, 255, 0.86)
-		th.SurfacePressed = s.RGBA(226, 230, 238, 0.92)
+		// 浅色：窗口是一层偏白的磨砂，卡片再亮一档，彼此有层次但不刺眼。
+		// 纯白会把材质彻底盖死，太透又会露出深色壁纸变成"脏灰"。
+		th.Surface = s.RGBA(255, 255, 255, 0.82)
+		th.SurfaceHover = s.RGBA(255, 255, 255, 0.96)
+		th.SurfacePressed = s.RGBA(230, 233, 241, 0.96)
 	}
 	if a.dark {
 		th.Selection = s.RGBA(107, 147, 255, 0.25)

@@ -357,93 +357,97 @@ func (a *App) profilesBody(t *ui.Theme) {
 		ui.Text("还没有配置。添加订阅或导入本地 YAML 后，点「启用」开始代理。").Style(s.TextColor(t.TextMuted))
 	})
 
-	ui.For(
-		func() []config.Profile { return a.us.Profiles.Get() },
-		func(prof config.Profile) string { return prof.UID },
-		func(prof config.Profile) {
-			widgets.Card(t).Children(func() {
-				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Text(prof.Name).
-						Style(s.FontSize(func() float64 { return float64(a.fs(16)) }), s.FontWeight(s.Bold), s.SingleLine(true))
-					ui.Text(sourceLabel(prof.Source)).
-						Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
-					ui.Show(func() bool { return a.us.CurrentProfile.Get() == prof.UID }, func() {
-						ui.Text("已启用").Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.Success))
+	// 订阅改成卡片网格：窗口越宽一行放得越多（3 → 4 → 5…），
+	// 卡片内部按行排，按钮跟着标题换行，谁也不会压到别的元素上。
+	ui.Box().Style(s.Columns(s.RepeatAutoFill(s.Fr(1).Min(360))), s.Gap(12)).Children(func() {
+		ui.For(
+			func() []config.Profile { return a.us.Profiles.Get() },
+			func(prof config.Profile) string { return prof.UID },
+			func(prof config.Profile) {
+				widgets.Card(t).Children(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+						ui.Text(prof.Name).
+							Style(s.FontSize(func() float64 { return float64(a.fs(16)) }), s.FontWeight(s.Bold), s.SingleLine(true))
+						ui.Text(sourceLabel(prof.Source)).
+							Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
+						ui.Show(func() bool { return a.us.CurrentProfile.Get() == prof.UID }, func() {
+							ui.Text("已启用").Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.Success))
+						})
+						// Show that overrides exist: losing them used to be invisible
+						// until the next subscription switch.
+						if prof.HasOverride {
+							ui.Text("YAML 覆写").
+								Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
+						}
+						if prof.HasScript {
+							ui.Text("脚本").Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
+						}
+						ui.Spacer()
+						ui.Button("编辑 YAML").OnClick(func() { a.openProfileEditor(prof.UID) })
+						if prof.Source == "subscription" {
+							ui.Button("同步").Disabled(func() bool { return a.isBusy() }).
+								OnClick(func() { a.syncProfile(prof.UID) })
+						}
+						ui.Show(func() bool { return a.us.CurrentProfile.Get() != prof.UID }, func() {
+							ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+								ui.Button("重命名").OnClick(func() { a.beginRename(prof.UID, prof.Name) })
+								ui.Button("复制").OnClick(func() { a.duplicateProfile(prof.UID) })
+								ui.Button("启用").OnClick(func() { a.selectProfile(prof.UID) })
+								ui.Button("删除").OnClick(func() { a.deleteProfile(prof.UID) })
+							})
+						})
 					})
-					// Show that overrides exist: losing them used to be invisible
-					// until the next subscription switch.
-					if prof.HasOverride {
-						ui.Text("YAML 覆写").
+					ui.Show(func() bool { return a.renameUID == prof.UID }, func() {
+						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.Form(func() {
+								ui.Field("新名称", func() { ui.TextInput(renameText).Style(s.Width(260)) })
+							})
+							ui.Button("保存").Style(s.Background(t.Accent), s.TextColor(t.AccentText)).
+								OnClick(func() { a.saveRename() })
+							ui.Button("取消").OnClick(func() { a.renameUID = "" })
+						})
+					})
+					ui.Textf("更新于 %s", prof.UpdatedAt.Format("2006-01-02 15:04")).
+						Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
+					// 到期时间比"更新于"更值得看：它决定这份订阅还能不能用。
+					if u := prof.Userinfo; u != nil {
+						ui.Text(func() string { return expiryText(u.Expire) }).
+							Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(func() s.Color {
+								return expiryColor(t, u.Expire)
+							}))
+					}
+					// 一键同步的结果逐份落在这里：同步中 / 已同步 / 失败原因。
+					ui.Show(func() bool { return a.us.SyncState.Get()[prof.UID] != "" }, func() {
+						ui.Text(func() string {
+							switch st := a.us.SyncState.Get()[prof.UID]; st {
+							case "syncing":
+								return "同步中…"
+							case "ok":
+								return "已同步"
+							default:
+								return st
+							}
+						}).Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(func() s.Color {
+							st := a.us.SyncState.Get()[prof.UID]
+							if st == "ok" {
+								return t.Success
+							}
+							if st == "syncing" {
+								return t.TextMuted
+							}
+							return t.Danger
+						}))
+					})
+					if u := prof.Userinfo; u != nil && u.Total > 0 {
+						used := u.Upload + u.Download
+						ui.ProgressBar(float64(used)/float64(u.Total)).Style(s.Height(6), s.Width(s.Fill))
+						ui.Textf("已用 %s / %s", format.Bytes(used), format.Bytes(u.Total)).
 							Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 					}
-					if prof.HasScript {
-						ui.Text("脚本").Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
-					}
-					ui.Spacer()
-					ui.Button("编辑 YAML").OnClick(func() { a.openProfileEditor(prof.UID) })
-					if prof.Source == "subscription" {
-						ui.Button("同步").Disabled(func() bool { return a.isBusy() }).
-							OnClick(func() { a.syncProfile(prof.UID) })
-					}
-					ui.Show(func() bool { return a.us.CurrentProfile.Get() != prof.UID }, func() {
-						ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-							ui.Button("重命名").OnClick(func() { a.beginRename(prof.UID, prof.Name) })
-							ui.Button("复制").OnClick(func() { a.duplicateProfile(prof.UID) })
-							ui.Button("启用").OnClick(func() { a.selectProfile(prof.UID) })
-							ui.Button("删除").OnClick(func() { a.deleteProfile(prof.UID) })
-						})
-					})
 				})
-				ui.Show(func() bool { return a.renameUID == prof.UID }, func() {
-					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Form(func() {
-							ui.Field("新名称", func() { ui.TextInput(renameText).Style(s.Width(260)) })
-						})
-						ui.Button("保存").Style(s.Background(t.Accent), s.TextColor(t.AccentText)).
-							OnClick(func() { a.saveRename() })
-						ui.Button("取消").OnClick(func() { a.renameUID = "" })
-					})
-				})
-				ui.Textf("更新于 %s", prof.UpdatedAt.Format("2006-01-02 15:04")).
-					Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
-				// 到期时间比"更新于"更值得看：它决定这份订阅还能不能用。
-				if u := prof.Userinfo; u != nil {
-					ui.Text(func() string { return expiryText(u.Expire) }).
-						Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(func() s.Color {
-							return expiryColor(t, u.Expire)
-						}))
-				}
-				// 一键同步的结果逐份落在这里：同步中 / 已同步 / 失败原因。
-				ui.Show(func() bool { return a.us.SyncState.Get()[prof.UID] != "" }, func() {
-					ui.Text(func() string {
-						switch st := a.us.SyncState.Get()[prof.UID]; st {
-						case "syncing":
-							return "同步中…"
-						case "ok":
-							return "已同步"
-						default:
-							return st
-						}
-					}).Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(func() s.Color {
-						st := a.us.SyncState.Get()[prof.UID]
-						if st == "ok" {
-							return t.Success
-						}
-						if st == "syncing" {
-							return t.TextMuted
-						}
-						return t.Danger
-					}))
-				})
-				if u := prof.Userinfo; u != nil && u.Total > 0 {
-					used := u.Upload + u.Download
-					ui.ProgressBar(float64(used)/float64(u.Total)).Style(s.Height(6), s.Width(360))
-					ui.Textf("已用 %s / %s", format.Bytes(used), format.Bytes(u.Total)).
-						Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
-				}
-			})
-		},
-	)
+			},
+		)
+	})
 }
 
 var settingsSectionIDs = []string{"general", "appearance", "kernel", "system", "advanced", "tray", "hotkeys", "update", "data", "about"}

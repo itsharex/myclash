@@ -41,7 +41,10 @@ func proxyRowOf(key string) proxyRow {
 var (
 	proxySel   = ui.NewSet[string]()
 	proxyFocus = ui.NewSignal("")
-	proxySort  = ui.NewSignal(0) // 0 名称，1 延迟
+	proxySort  = ui.NewSignal(0) // 0 名称，1 延迟，2 速度
+	proxyView  = ui.NewSignal(0) // 0 卡片网格，1 列表行
+	// proxyListEl 是左栏列表本身，"定位当前"要拿它滚动到那一行。
+	proxyListEl *ui.ListElement[proxyRow, string]
 )
 
 // 延迟、测速、TUN 探测结果都写在 App 的互斥字段里（app_proxy_ops.go 的
@@ -86,15 +89,21 @@ func (a *App) pageProxies() {
 				}).Style(s.FontSize(a.fs(12)), s.TextColor(t.TextMuted))
 			})
 			ui.Spacer()
-			ui.SearchField(a.us.ProxySearch).Placeholder("搜索组或节点").Style(s.Width(220))
-			a.proxySortSeg()
+			ui.SearchField(a.us.ProxySearch).Placeholder("搜索组或节点").Style(s.Width(200))
+			ui.Segmented(proxySort, "名称", "延迟", "速度").Label("排序")
+			ui.Button(func() string {
+				if proxyView.Get() == 0 {
+					return "列表"
+				}
+				return "卡片"
+			}).Label("切换展示方式").OnClick(func() { proxyView.Set(1 - proxyView.Peek()) })
+			ui.Button("定位当前").Label("定位当前节点").OnClick(func() { a.revealCurrentProxy() })
 			ui.Button("刷新").OnClick(func() { a.refreshProxies() })
 			ui.Button("全部测延迟").OnClick(func() {
 				for _, group := range a.us.Groups.Peek() {
 					a.testGroupDelay(group)
 				}
 			})
-			ui.Button("展开当前").OnClick(func() { a.revealCurrentProxy() })
 		})
 
 		ui.Show(func() bool { return a.us.ErrMsg.Get() != "" }, func() {
@@ -109,11 +118,6 @@ func (a *App) pageProxies() {
 	})
 }
 
-// proxySortSeg 是排序切换：它只写 proxySort，左栏的 memo 读它重建行。
-func (a *App) proxySortSeg() {
-	ui.Segmented(proxySort, "名称", "延迟")
-}
-
 // proxyList 是左栏：组一行，展开的组下面跟它的节点。
 func (a *App) proxyList(t *ui.Theme) {
 	rows := ui.NewMemoFunc(a.proxyRows, sameProxyRows)
@@ -122,6 +126,7 @@ func (a *App) proxyList(t *ui.Theme) {
 		ui.Text("组与节点").Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.Padding(2, 6))
 
 		list := ui.List(rows, func(r proxyRow) string { return r.key() }, a.proxyRow(t))
+		proxyListEl = list
 		list.SelectMany(proxySel)
 		list.RowHeight(32)
 		list.OnActivate(func(r proxyRow) { a.activateProxyRow(r) })
@@ -298,22 +303,46 @@ func (a *App) toggleProxyGroup(group string) {
 }
 
 // revealCurrentProxy 展开当前选中项所在的组，列表跟着选中项滚动。
+// revealCurrentProxy 定位"当前正在用的节点"：展开它所在的组、把它设为焦点，
+// 并把左栏滚到这一行。节点一多，没有这个按钮基本找不到自己在用哪个。
 func (a *App) revealCurrentProxy() {
-	key := proxyFocus.Peek()
-	if key == "" {
-		keys := proxySel.PeekKeys()
-		if len(keys) == 0 {
-			return
+	group := a.proxySelected().Group
+	if group == "" {
+		groups := a.us.Groups.Peek()
+		if len(groups) > 0 {
+			group = groups[0]
 		}
-		key = keys[0]
 	}
-	r := proxyRowOf(key)
+	if group == "" {
+		return
+	}
+	proxy, ok := a.us.Proxies.Peek()[group]
+	if !ok {
+		return
+	}
+	key := group
+	if proxy.Now != "" {
+		key = group + "/" + proxy.Now
+	}
+
 	next := make(map[string]bool, len(a.us.ProxyExpanded.Peek())+1)
 	for name := range a.us.ProxyExpanded.Peek() {
 		next[name] = true
 	}
-	next[r.Group] = true
+	next[group] = true
 	a.us.ProxyExpanded.Set(next)
+	proxyFocus.Set(key)
+
+	// 行是"组 + 展开的节点"，找到 key 之后请列表滚过去（居中）。
+	if proxyListEl == nil {
+		return
+	}
+	for i, row := range a.proxyRows() {
+		if row.key() == key {
+			proxyListEl.ScrollTo(i, s.Center)
+			return
+		}
+	}
 }
 
 // proxyDetail 是右栏：选中行的详情。行的种类会变，所以用 ui.Dynamic 重跑。
@@ -359,8 +388,8 @@ func (a *App) proxyGroupDetail(t *ui.Theme, group string) {
 			return nil
 		}
 		all := append([]string(nil), proxy.All...)
-		if proxySort.Get() == 1 {
-			// 只有按延迟排时才付出加锁读延迟的代价。
+		switch proxySort.Get() {
+		case 1: // 延迟
 			byDelay := func(name string) int {
 				if ms, ok := a.delayFor(name); ok {
 					return ms
@@ -368,6 +397,14 @@ func (a *App) proxyGroupDetail(t *ui.Theme, group string) {
 				return 1 << 30
 			}
 			sort.SliceStable(all, func(i, j int) bool { return byDelay(all[i]) < byDelay(all[j]) })
+		case 2: // 速度
+			bySpeed := func(name string) float64 {
+				if mbps, ok := a.speedFor(name); ok {
+					return -mbps
+				}
+				return 0
+			}
+			sort.SliceStable(all, func(i, j int) bool { return bySpeed(all[i]) < bySpeed(all[j]) })
 		}
 		return all
 	}
@@ -391,14 +428,25 @@ func (a *App) proxyGroupDetail(t *ui.Theme, group string) {
 			return fmt.Sprintf("当前 %s · %d 个节点", proxy.Now, len(proxy.All))
 		}).Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.SingleLine(true))
 
-		// 节点以卡片形式排成可滚动的列表：点一行就是切到该节点，右侧各自
-		// 有测延迟 / 测速，全部在后台跑。
-		list := ui.List(nodes, func(name string) string { return name }, func(name string, r ui.ListRow) {
-			a.proxyNodeCard(t, group, name)
+		// 两种展示随时切换：卡片网格（窗口越宽列越多）或紧凑列表行。
+		ui.Dynamic(func() {
+			if proxyView.Get() == 0 {
+				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
+					ui.Box().Style(s.Columns(s.RepeatAutoFill(s.Fr(1).Min(300))), s.Gap(10)).Children(func() {
+						ui.For(nodes, func(name string) string { return name }, func(name string) {
+							a.proxyNodeCard(t, group, name)
+						})
+					})
+				})
+				return
+			}
+			list := ui.List(nodes, func(name string) string { return name }, func(name string, r ui.ListRow) {
+				a.proxyNodeCard(t, group, name)
+			})
+			list.RowHeight(64)
+			list.Style(s.Grow(1), s.MinHeight(0))
+			list.OnActivate(func(name string) { a.selectProxy(group, name) })
 		})
-		list.RowHeight(64)
-		list.Style(s.Grow(1), s.MinHeight(0))
-		list.OnActivate(func(name string) { a.selectProxy(group, name) })
 	})
 }
 
