@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -109,7 +110,7 @@ func SetAppearance(mode string) {
 const GroundVeil = 0.65
 
 // GroundColor 是窗口底这一帧的颜色：有材质时是薄纱，没有材质时实铺。
-func GroundColor(p Palette, vibrancy bool) ui.Color {
+func GroundColor(p Palette, vibrancy bool) s.Color {
 	if vibrancy {
 		return p.Ground.Alpha(GroundVeil)
 	}
@@ -117,12 +118,15 @@ func GroundColor(p Palette, vibrancy bool) ui.Color {
 }
 
 // Ground 把窗口底铺在根上。侧栏直接坐在它上面，不再自己铺色。
-func Ground(c *ui.Context, p Palette) {
-	c.Root().Background(GroundColor(p, c.Vibrancy()))
+func Ground(p Palette) {
+	c := ui.Current()
+	// TODO(mygo 1.0): .Background(GroundColor(p, c.Vibrancy())) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
+	c.Root().Style(s.Background(GroundColor(p, c.Vibrancy())))
 }
 
 // CardFill 是工作卡的底：Card 乘用户设的不透明度（先 NormalizeOpacity）。
-func CardFill(p Palette, opacity float64) ui.Color {
+func CardFill(p Palette, opacity float64) s.Color {
 	return p.Card.Alpha(float32(NormalizeOpacity(opacity)))
 }
 
@@ -131,9 +135,10 @@ const CardGap = 8
 
 // Card 起一张工作卡：一列，铺 CardFill，圆角与窗口同心，Clip 住里面的条带，
 // 外沿一圈抬升（Raised）。卡片里的面板、列表都不要再铺底。
-func Card(c *ui.Context, p Palette, opacity float64) ui.Element {
-	card := ui.Column(c).Grow(1).FillWidth().MinHeight(0).
-		Radius(CardRadius(runtime.GOOS)).Background(CardFill(p, opacity)).Clip()
+func Card(p Palette, opacity float64) ui.Element {
+	// TODO(mygo 1.0): .Radius(CardRadius(runtime.GOOS)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(CardFill(p, opacity)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	card := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Radius(CardRadius(runtime.GOOS)), s.Background(CardFill(p, opacity)), s.Overflow(s.Clip))
 	return Raised(card, p)
 }
 
@@ -161,6 +166,7 @@ func Raised(e ui.Element, p Palette) ui.Element {
 	if p.Dark {
 		return darkShadow(litEdge(e, p))
 	}
+	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	return e.Shadow(0, 0, 0, 1, p.CardBorder).
 		Shadow(0, 1, 2, 0, p.CardShadow).
 		Shadow(0, 1, 6, 0, p.CardShadow2)
@@ -169,8 +175,10 @@ func Raised(e ui.Element, p Palette) ui.Element {
 // Floating 是浮层与对话框的抬升：比卡片多一层大投影。
 func Floating(e ui.Element, p Palette) ui.Element {
 	if p.Dark {
-		return darkShadow(litEdge(e, p)).Shadow(0, 16, 40, 0, p.FloatShadow)
+		// TODO(mygo 1.0): .Shadow(p.FloatShadow) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Shadow(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		return darkShadow(litEdge(e, p)).Style(s.Shadow(s.BoxShadow{X: 0, Y: 16, Blur: 40, Spread: 0, Color: p.FloatShadow}))
 	}
+	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
 	return e.Shadow(0, 0, 0, 1, p.CardBorder).
 		Shadow(0, 1, 3, 0, p.CardShadow).
 		Shadow(0, 16, 40, 0, p.FloatShadow)
@@ -180,39 +188,59 @@ func Floating(e ui.Element, p Palette) ui.Element {
 // 用不透明的阶梯 —— 底是实的，两种都成立。
 func PopoverSurface(e ui.Element, p Palette) ui.Element {
 	if p.Dark {
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		return e.Background(p.Popover).
-			InsetShadow(0, 0, 0, 1, ui.RGBA(255, 255, 255, 0.12)).
-			Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.25)).
-			Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, 0.40))
+			InsetShadow(0, 0, 0, 1, s.RGBA(255, 255, 255, 0.12)).
+			Shadow(0, 1, 3, 0, s.RGBA(0, 0, 0, 0.25)).
+			Shadow(0, 4, 16, 0, s.RGBA(0, 0, 0, 0.40))
 	}
+	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+	// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 	return e.Background(p.Popover).
-		InsetShadow(0, 0, 0, 0.5, ui.RGBA(0, 0, 0, 0.30)).
-		Shadow(0, 5, 10, 0, ui.RGBA(0, 0, 0, 0.22))
+		InsetShadow(0, 0, 0, 0.5, s.RGBA(0, 0, 0, 0.30)).
+		Shadow(0, 5, 10, 0, s.RGBA(0, 0, 0, 0.22))
 }
 
 // Modal 是对话框的地基：压暗的背景 + 一块实色面板（Modal 色、圆角 XL）。
 // Esc、点背景关闭、焦点锁在面板内都是 ui.DialogBase 的。
-func Modal(c *ui.Context, p Palette, open *bool, fn func()) {
+func Modal(p Palette, open *bool, fn func()) {
+	c := ui.Current()
 	t := c.Theme()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	w, h := c.Size()
-	ui.DialogBase(c, open, func(back, panel ui.Element) {
-		back.Background(ui.RGBA(0, 0, 0, 0.25))
+	ui.DialogBase(open, func(back, panel ui.Element) {
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		back.Background(s.RGBA(0, 0, 0, 0.25))
+		// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+		// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
 		panel.Padding(t.Space(5)).Gap(t.Space(3)).Radius(RadiusXL).
 			Background(p.Modal).Border(1, p.Hairline).
 			MaxWidth(w-t.Space(10)).MaxHeight(h-t.Space(10)).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.24))
+			Shadow(0, 8, 24, 0, s.RGBA(0, 0, 0, 0.24))
 		fn()
 	})
 }
 
 func litEdge(e ui.Element, p Palette) ui.Element {
+	// TODO(mygo 1.0): .InsetShadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color, Inset: true}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+	// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 	return e.Border(1, p.Ink.Alpha(0.12)).InsetShadow(0, 1, 0, 0, p.Ink.Alpha(0.18))
 }
 
 func darkShadow(e ui.Element) ui.Element {
-	return e.Shadow(0, 1, 1, 0, ui.RGBA(0, 0, 0, 0.20)).
-		Shadow(0, 2, 2, -1, ui.RGBA(0, 0, 0, 0.20)).
-		Shadow(0, 4, 6, -3, ui.RGBA(0, 0, 0, 0.24))
+	// TODO(mygo 1.0): .Shadow is an attribute now: put s.Shadow(s.BoxShadow{X, Y, Blur, Spread, Color}) in the element's Style, given a signal or a function of the state; an element's shadows, outer and inset, are one s.Shadow(first, more…), in their order
+	return e.Shadow(0, 1, 1, 0, s.RGBA(0, 0, 0, 0.20)).
+		Shadow(0, 2, 2, -1, s.RGBA(0, 0, 0, 0.20)).
+		Shadow(0, 4, 6, -3, s.RGBA(0, 0, 0, 0.24))
 }
 
 // HoverMotion 是悬停 / 选中换色的过渡时长。
@@ -220,5 +248,7 @@ const HoverMotion = 120 * time.Millisecond
 
 // Fade 给「平时没脸、悬停或选中才上色」的元素挂上颜色过渡。
 func Fade(e ui.Element) ui.Element {
+	// TODO(mygo 1.0): transitions are the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…), in 1.0
+	// TODO(mygo 1.0): an element's transition is the attribute ui.Animate(&ui.Transition{…}), with s.Enter(…) and s.Exit(…) in 1.0: as the old one, name Position, Size, Colors and Shadow where it named nothing, and give it Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut} where it had no Duration (see docs/ui/migration.md#animation)
 	return e.Transition(ui.ElementTransition{Colors: true, Duration: HoverMotion})
 }

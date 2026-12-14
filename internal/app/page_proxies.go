@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/core"
@@ -14,37 +15,40 @@ import (
 // pageProxies shows every group as a panel and every member as a compact
 // card. A card selects the node; the group header tests or sorts the whole
 // group instead of making the user click each member.
-func (a *App) pageProxies(c *ui.Context, p acrylic.Palette) {
+func (a *App) pageProxies(p acrylic.Palette) {
 	s := a.state.View()
 	opacity := a.cardOpacity()
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, "代理").FontSize(a.fsHead(24)).Bold()
-			ui.Textf(c, "%d 个代理组 · 点击节点卡片切换", len(s.Groups)).FontSize(a.fs(12)).TextColor(p.InkSubtle)
+	ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
+		ui.Column().Style(style.Gap(2)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(a.fsHead(24)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("代理").Style(style.FontSize(a.fsHead(24)), style.FontWeight(style.Bold))
+			// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("%d 个代理组 · 点击节点卡片切换", len(s.Groups)).Style(style.FontSize(a.fs(12)), style.TextColor(p.InkSubtle))
 		})
-		ui.Spacer(c)
-		acrylic.SearchField(c, p, &a.proxySearch, "搜索组或节点")
-		sortSeg := acrylic.SegmentedText(c, p, &a.proxySortIdx, "名称", "延迟", "测速")
+		ui.Spacer()
+		acrylic.SearchField(p, &a.proxySearch, "搜索组或节点")
+		sortSeg := acrylic.SegmentedText(p, &a.proxySortIdx, "名称", "延迟", "测速")
 		_ = sortSeg
-		colSeg := acrylic.SegmentedText(c, p, &a.proxyColsIdx, "2列", "3列", "4列", "自动")
+		colSeg := acrylic.SegmentedText(p, &a.proxyColsIdx, "2列", "3列", "4列", "自动")
 		_ = colSeg
-		if acrylic.Button(c, p, "刷新", false).Clicked() {
+		if acrylic.Button(p, "刷新", false).Clicked() {
 			a.refreshProxies()
 		}
-		if acrylic.Button(c, p, "定位当前", false).Clicked() {
+		if acrylic.Button(p, "定位当前", false).Clicked() {
 			if group, _, ok := a.currentNode(s); ok {
 				a.proxyExpanded[group] = true
 				a.scrollProxyGroup = group
 				a.invalidate()
 			}
 		}
-		if acrylic.Button(c, p, "全部测延迟", false).Clicked() {
+		if acrylic.Button(p, "全部测延迟", false).Clicked() {
 			for _, group := range proxyGroups(s) {
 				a.testGroupDelay(group)
 			}
 		}
 	})
-	a.errorBar(c, p)
+	a.errorBar(p)
 
 	groups := proxyGroups(s)
 	if a.proxyLastSearch != a.proxySearch {
@@ -75,37 +79,44 @@ func (a *App) pageProxies(c *ui.Context, p acrylic.Palette) {
 		}
 		groups = filtered
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(groups) == 0 {
-		ui.Text(c, "没有匹配的代理组。启动内核并载入包含 proxies 的配置后显示。").TextColor(p.InkMuted)
+		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("没有匹配的代理组。启动内核并载入包含 proxies 的配置后显示。").Style(style.TextColor(p.InkMuted))
 		return
 	}
 
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, group := range groups {
 		g := s.Proxies[group]
 		expanded := a.proxyExpanded[group]
-		card := a.panel(c, p, opacity).Padding(a.cardPad())
+		// TODO(mygo 1.0): .Padding(a.cardPad()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		card := a.panel(p, opacity).Style(style.Padding(a.cardPad()))
 		if a.scrollProxyGroup == group {
 			a.scrollProxyGroup = ""
-			card = card.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter, Animation: &ui.Smooth})
+			card = card.ScrollIntoView(ui.ScrollIntoViewOptions{Align: style.Center, Animation: &ui.Smooth})
 		}
 		card.Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 				label := "展开"
 				if expanded {
 					label = "收起"
 				}
-				if acrylic.Button(c, p, label, false).Clicked() {
+				if acrylic.Button(p, label, false).Clicked() {
 					a.proxyExpanded[group] = !expanded
 				}
-				ui.Text(c, group).FontSize(a.fs(15)).Bold().SingleLine()
-				acrylic.Chip(c, p, g.Type, p.InkSubtle)
-				acrylic.Chip(c, p, fmt.Sprintf("%d 节点", len(g.All)), p.InkSubtle)
-				ui.Spacer(c)
-				ui.Text(c, "当前 "+g.Now).FontSize(a.fs(11)).TextColor(p.InkMuted).SingleLine()
-				if acrylic.Button(c, p, "统一测延迟", false).Clicked() {
+				// TODO(mygo 1.0): .FontSize(a.fs(15)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(group).Style(style.FontSize(a.fs(15)), style.FontWeight(style.Bold), style.SingleLine(true))
+				acrylic.Chip(p, g.Type, p.InkSubtle)
+				acrylic.Chip(p, fmt.Sprintf("%d 节点", len(g.All)), p.InkSubtle)
+				ui.Spacer()
+				// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("当前 "+g.Now).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkMuted), style.SingleLine(true))
+				if acrylic.Button(p, "统一测延迟", false).Clicked() {
 					a.testGroupDelay(group)
 				}
-				if acrylic.Button(c, p, "统一测速", false).Clicked() {
+				if acrylic.Button(p, "统一测速", false).Clicked() {
 					a.testGroupSpeed(group)
 				}
 			})
@@ -117,41 +128,53 @@ func (a *App) pageProxies(c *ui.Context, p acrylic.Palette) {
 			if limit > 60 {
 				limit = 60
 			}
-			ui.Grid(c).Columns(a.proxyColumns()).Gap(8).Children(func() {
+			// TODO(mygo 1.0): .Columns(a.proxyColumns()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Columns(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Columns(style.Repeat(a.proxyColumns(), style.Fr(1))), style.Gap(8)).Children(func() {
 				for _, member := range members[:limit] {
-					a.proxyNodeCard(c, p, s, group, member, member == g.Now)
+					a.proxyNodeCard(p, s, group, member, member == g.Now)
 				}
 			})
 			if len(members) > limit {
-				ui.Textf(c, "另有 %d 个节点未显示", len(members)-limit).FontSize(a.fs(11)).TextColor(p.InkSubtle)
+				// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Textf("另有 %d 个节点未显示", len(members)-limit).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
 			}
 		})
 	}
 }
 
-func (a *App) proxyNodeCard(c *ui.Context, p acrylic.Palette, s core.Snapshot, group, member string, current bool) {
+func (a *App) proxyNodeCard(p acrylic.Palette, s core.Snapshot, group, member string, current bool) {
+	c := ui.Current()
 	info := s.Proxies[member]
 	t := c.Theme()
-	node := ui.Column(c).FillWidth().MinHeight(104).Padding(t.Space(3)).Gap(4).Radius(10).
-		Background(p.WashChip).Border(1, p.Hairline).Cursor(ui.CursorPointer)
+	// TODO(mygo 1.0): .Padding(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(p.WashChip) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	node := ui.Column().Style(style.Width(style.Fill), style.MinHeight(104), style.Padding(t.Space(3)), style.Gap(4), style.Radius(10), style.Background(p.WashChip), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Cursor(style.CursorPointer))
 	if current {
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		node.Background(p.Selection).Border(1, p.Accent)
 	}
 	node.Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, member).FontSize(a.fs(12)).Bold().SingleLine().Grow(1)
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(member).Style(style.FontSize(a.fs(12)), style.FontWeight(style.Bold), style.SingleLine(true), style.Grow(1))
 			if current {
-				acrylic.Chip(c, p, "当前", p.Success)
+				acrylic.Chip(p, "当前", p.Success)
 			}
 		})
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 			typ := info.Type
 			if typ == "" {
 				typ = "节点"
 			}
-			ui.Text(c, typ).FontSize(a.fs(10)).TextColor(p.InkSubtle).SingleLine()
+			// TODO(mygo 1.0): .FontSize(a.fs(10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(typ).Style(style.FontSize(a.fs(10)), style.TextColor(p.InkSubtle), style.SingleLine(true))
 		})
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if ms, ok := a.delayFor(member); ok {
 				color := p.Success
 				switch {
@@ -160,40 +183,51 @@ func (a *App) proxyNodeCard(c *ui.Context, p acrylic.Palette, s core.Snapshot, g
 				case ms >= 200:
 					color = p.Warning
 				}
-				ui.Textf(c, "%d ms", ms).FontSize(a.fs(12)).Bold().TextColor(color)
+				// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Textf("%d ms", ms).Style(style.FontSize(a.fs(12)), style.FontWeight(style.Bold), style.TextColor(color))
 			} else if msg, ok := a.delayErrFor(member); ok {
-				ui.Text(c, msg).FontSize(a.fs(11)).TextColor(p.Danger).SingleLine()
+				// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(msg).Style(style.FontSize(a.fs(11)), style.TextColor(p.Danger), style.SingleLine(true))
 			} else {
-				ui.Text(c, "未测延迟").FontSize(a.fs(10)).TextColor(p.InkSubtle)
+				// TODO(mygo 1.0): .FontSize(a.fs(10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("未测延迟").Style(style.FontSize(a.fs(10)), style.TextColor(p.InkSubtle))
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if mbps, ok := a.speedFor(member); ok {
-				ui.Textf(c, "%.1f Mbps", mbps).FontSize(a.fs(12)).Bold().TextColor(p.Success)
+				// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.Success) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Textf("%.1f Mbps", mbps).Style(style.FontSize(a.fs(12)), style.FontWeight(style.Bold), style.TextColor(p.Success))
 			} else if msg, ok := a.speedErrFor(member); ok {
-				ui.Text(c, msg).FontSize(a.fs(10)).TextColor(p.Danger).SingleLine()
+				// TODO(mygo 1.0): .FontSize(a.fs(10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(msg).Style(style.FontSize(a.fs(10)), style.TextColor(p.Danger), style.SingleLine(true))
 			}
 		})
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			if acrylic.Button(c, p, "延迟", false).Clicked() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			if acrylic.Button(p, "延迟", false).Clicked() {
 				a.testDelay(member)
 			}
-			if acrylic.Button(c, p, "测速", false).Clicked() {
+			if acrylic.Button(p, "测速", false).Clicked() {
 				a.testSpeed(group, member)
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 			if !current {
-				if acrylic.Button(c, p, "切换", false).Clicked() {
+				if acrylic.Button(p, "切换", false).Clicked() {
 					a.selectProxy(group, member)
 				}
 			}
 		})
 	})
-	if node.Clicked() {
+	node.OnClick(func() {
 		if current {
 			a.focusProxy(group, member)
 		} else {
 			a.selectProxy(group, member)
 		}
-	}
+	})
 }
 
 func proxyGroups(s core.Snapshot) []string {

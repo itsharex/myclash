@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/config"
@@ -119,6 +120,7 @@ func (a *App) setBusyError(err error) {
 
 func (a *App) invalidate() {
 	if a.win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.win.Invalidate()
 	}
 }
@@ -129,23 +131,31 @@ func (a *App) updateUI(fn func()) {
 	}
 }
 
-func (a *App) errorBar(c *ui.Context, p acrylic.Palette) {
+func (a *App) errorBar(p acrylic.Palette) {
 	a.mu.Lock()
 	msg := a.errMsg
 	status := a.status
 	a.mu.Unlock()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if msg != "" {
-		ui.Text(c, msg).TextColor(p.Danger)
+		// TODO(mygo 1.0): .TextColor(p.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(msg).Style(style.TextColor(p.Danger))
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if status != "" {
-		ui.Text(c, status).TextColor(p.InkSubtle).FontSize(a.fs(12))
+		// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(status).Style(style.TextColor(p.InkSubtle), style.FontSize(a.fs(12)))
 	}
 }
 
-func (a *App) header(c *ui.Context, p acrylic.Palette, title, sub string) {
-	ui.Text(c, title).FontSize(a.fsHead(22)).Bold()
+func (a *App) header(p acrylic.Palette, title, sub string) {
+	// TODO(mygo 1.0): .FontSize(a.fsHead(22)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(title).Style(style.FontSize(a.fsHead(22)), style.FontWeight(style.Bold))
 	if sub != "" {
-		ui.Text(c, sub).TextColor(p.InkMuted).FontSize(a.fs(12))
+		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(sub).Style(style.TextColor(p.InkMuted), style.FontSize(a.fs(12)))
 	}
 }
 
@@ -243,12 +253,12 @@ func effectiveBlur(preset string) string {
 	return "none"
 }
 
-func (a *App) panel(c *ui.Context, p acrylic.Palette, opacity float64) ui.Element {
-	return acrylic.Panel(c, p, opacity)
+func (a *App) panel(p acrylic.Palette, opacity float64) ui.Element {
+	return acrylic.Panel(p, opacity)
 }
 
-func (a *App) card(c *ui.Context, p acrylic.Palette, opacity float64) ui.Element {
-	return acrylic.Card(c, p, opacity)
+func (a *App) card(p acrylic.Palette, opacity float64) ui.Element {
+	return acrylic.Card(p, opacity)
 }
 
 func mihomoVersion() string {

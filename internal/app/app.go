@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -28,6 +29,7 @@ type siteResult struct {
 	Err  string
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 // App is the composition root: it owns the window, the core host, the profile
 // store and every page's shared state. Pages are methods on *App, so they can
 // read state without importing this package.
@@ -284,10 +286,11 @@ type App struct {
 	ruleProvState  ui.ListState
 }
 
-func (a *App) view(c *ui.Context) {
+func (a *App) view() {
 	// The hang watchdog only needs to know that the view is still being built.
 	// It is a plain atomic store: nothing here may take a lock the watchdog
 	// would then need after a deadlock.
+	c := ui.Current()
 	a.uiBeat.Store(time.Now().UnixNano())
 	p := acrylic.For(a.dark)
 	// Keep the component library's own text on the same scale as the pages,
@@ -296,14 +299,15 @@ func (a *App) view(c *ui.Context) {
 	acrylic.SetTextScale(a.fontFactor())
 	c.SetTheme(a.uiTheme(p))
 	s := a.settings.Get()
+	// TODO(mygo 1.0): c.Vibrancy() returns a ui.Reader[bool] in 1.0: read it with Get in a binding to follow it
 	if s.UI.Preset == "solid" {
-		acrylic.Ground(c, p)
+		acrylic.Ground(p)
 	} else if s.UI.Preset == "glass" && !c.Vibrancy() {
 		// Platform without a system material: use the in-app glass shader,
 		// otherwise this preset would collapse to a flat transparent window.
 		c.Root().Material(glass.Glass{Style: glass.Regular})
 	} else {
-		c.Root().Background(ui.Transparent)
+		c.Root().Style(style.Background(style.Transparent))
 	}
 	// No window zoom. Zooming rebuilt the whole layout before each frame, made
 	// the window appear to come apart while the slider moved, and crashed at
@@ -314,116 +318,137 @@ func (a *App) view(c *ui.Context) {
 		c.SetZoom(1)
 	}
 
+	// TODO(mygo 1.0): c.TitleBar() returns a ui.Reader[ui.TitleBar] in 1.0: read it with Get in a binding to follow it
 	bar := c.TitleBar()
 	topH := bar.Bottom
 	if topH < 38 {
 		topH = 38
 	}
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Height(topH).Gap(10).AlignItems(ui.Center).
-			Padding(0, bar.Right+12, 0, bar.Left+14).DragWindow().
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Hairline).Children(func() {
-			ui.Text(c, "myclash").FontSize(a.fs(14)).Bold()
-			ui.Text(c, "原生代理客户端").FontSize(a.fs(11)).TextColor(p.InkSubtle)
-			ui.Spacer(c)
-			s := a.state.View()
-			if s.Started {
-				acrylic.Chip(c, p, "运行中", p.Success)
-			} else {
-				acrylic.Chip(c, p, "已停止", p.InkSubtle)
-			}
-			if s.Mode != "" {
-				acrylic.Chip(c, p, modeLabel(s.Mode), p.InkSubtle)
-			}
-			if a.tunEnable {
-				acrylic.Chip(c, p, "TUN", p.Accent)
-			}
-			if platform.IsElevated() {
-				acrylic.Chip(c, p, "管理员", p.Success)
-			}
-		})
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		// TODO(mygo 1.0): .Height(topH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Padding(bar.Right + 12) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .BorderColor(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Height(topH), style.Gap(10), style.Align(style.Center), style.Padding(0, bar.Right+12, 0, bar.Left+14), style.BorderColor(p.Hairline), style.BorderWidth(0, 0, 1, 0)).DragWindow().
+			Children(func() {
+				// TODO(mygo 1.0): .FontSize(a.fs(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("myclash").Style(style.FontSize(a.fs(14)), style.FontWeight(style.Bold))
+				// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("原生代理客户端").Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
+				ui.Spacer()
+				s := a.state.View()
+				if s.Started {
+					acrylic.Chip(p, "运行中", p.Success)
+				} else {
+					acrylic.Chip(p, "已停止", p.InkSubtle)
+				}
+				if s.Mode != "" {
+					acrylic.Chip(p, modeLabel(s.Mode), p.InkSubtle)
+				}
+				if a.tunEnable {
+					acrylic.Chip(p, "TUN", p.Accent)
+				}
+				if platform.IsElevated() {
+					acrylic.Chip(p, "管理员", p.Success)
+				}
+			})
 
-		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-			a.sidebar(c, p)
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Scroll(c).Fill().Background(ui.Transparent).Clip().Gap(a.gap()).Padding(a.pagePad()).Children(func() {
-					a.router.View(c, func(r *ui.Route) {
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+			a.sidebar(p)
+			ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+				// TODO(mygo 1.0): .Gap(a.gap()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Padding(a.pagePad()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Transparent), style.Overflow(style.Clip), style.Gap(a.gap()), style.Padding(a.pagePad())).Children(func() {
+					a.router.View(func(r *ui.Route) {
+						// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 						switch {
 						case r.Match("/overview"):
 							r.Title("概览")
-							a.pageOverview(c, p)
+							a.pageOverview(p)
 						case r.Match("/proxies"):
 							r.Title("代理")
-							a.pageProxies(c, p)
+							a.pageProxies(p)
 						case r.Match("/profiles"):
 							r.Title("配置")
-							a.pageProfiles(c, p)
+							a.pageProfiles(p)
 						case r.Match("/connections"):
 							r.Title("连接")
-							a.pageConnections(c, p)
+							a.pageConnections(p)
 						case r.Match("/traffic"):
 							r.Title("流量")
-							a.pageTraffic(c, p)
+							a.pageTraffic(p)
 						case r.Match("/rules"):
 							r.Title("规则")
-							a.pageRules(c, p)
+							a.pageRules(p)
 						case r.Match("/logs"):
 							r.Title("日志")
-							a.pageLogs(c, p)
+							a.pageLogs(p)
 						case r.Match("/override"):
 							r.Title("覆写")
-							a.pageOverride(c, p)
+							a.pageOverride(p)
 						case r.Match("/resources"):
 							r.Title("资源")
-							a.pageResources(c, p)
+							a.pageResources(p)
 						case r.Match("/tun"):
 							r.Title("TUN")
-							a.pageTUN(c, p)
+							a.pageTUN(p)
 						case r.Match("/dns"):
 							r.Title("DNS")
-							a.pageDNS(c, p)
+							a.pageDNS(p)
 						case r.Match("/sniffer"):
 							r.Title("嗅探")
-							a.pageSniffer(c, p)
+							a.pageSniffer(p)
 						case r.Match("/uwp"):
 							r.Title("UWP 回环")
-							a.pageUWP(c, p)
+							a.pageUWP(p)
 						case r.Match("/sysproxy"):
 							r.Title("系统代理")
-							a.pageSysProxy(c, p)
+							a.pageSysProxy(p)
 						case r.Match("/settings"):
 							r.Title("设置")
-							a.pageSettings(c, p)
+							a.pageSettings(p)
 						default:
-							ui.Text(c, "页面不存在")
+							ui.Text("页面不存在")
 						}
 					})
 				})
-				a.statusStrip(c, p)
+				a.statusStrip(p)
 			})
 		})
 	})
-	a.commandPalette(c, p)
+	a.commandPalette(p)
 }
 
-func (a *App) statusStrip(c *ui.Context, p acrylic.Palette) {
+func (a *App) statusStrip(p acrylic.Palette) {
 	s := a.state.View()
-	ui.Row(c).Height(30).Background(ui.Transparent).Padding(0, 24).Gap(14).AlignItems(ui.Center).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.Hairline).Children(func() {
-		ui.Textf(c, "↓ %s", format.Rate(s.Down)).FontSize(a.fs(11)).TextColor(p.InkSubtle)
-		ui.Textf(c, "↑ %s", format.Rate(s.Up)).FontSize(a.fs(11)).TextColor(p.InkSubtle)
-		ui.Textf(c, "连接 %d", len(s.Connections)).FontSize(a.fs(11)).TextColor(p.InkSubtle)
+	// TODO(mygo 1.0): .BorderColor(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Height(30), style.Background(style.Transparent), style.Padding(0, 24), style.Gap(14), style.Align(style.Center), style.BorderColor(p.Hairline), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Textf("↓ %s", format.Rate(s.Down)).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
+		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Textf("↑ %s", format.Rate(s.Up)).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
+		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Textf("连接 %d", len(s.Connections)).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
 		// Show the process's real memory (what Task Manager reports), falling
 		// back to the core's own counter where the OS figure is unavailable.
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if mem := formatMemory(s.Memory); mem != "" {
-			ui.Textf(c, "内存 %s", mem).FontSize(a.fs(11)).TextColor(p.InkSubtle)
+			// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("内存 %s", mem).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		a.mu.Lock()
 		status := a.status
 		a.mu.Unlock()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if status != "" {
-			ui.Text(c, status).FontSize(a.fs(11)).TextColor(p.InkSubtle)
+			// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(status).Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
 		}
 	})
 }

@@ -6,7 +6,7 @@ tool github.com/egoist/mygo/cmd/mygo
 
 require (
 	github.com/dop251/goja v0.0.0-20261127213540-516d13cfa287
-	github.com/egoist/mygo v0.11.1
+	github.com/egoist/mygo v1.0.0-beta.13
 	github.com/metacubex/mihomo v1.19.34
 	github.com/sirupsen/logrus v1.9.4
 	golang.org/x/sys v0.50.0

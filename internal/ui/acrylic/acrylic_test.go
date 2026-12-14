@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,7 +18,7 @@ func TestWashLadder(t *testing.T) {
 	for _, p := range []Palette{Dark(), Light()} {
 		ladder := []struct {
 			name string
-			c    ui.Color
+			c    style.Color
 		}{{"WashHover", p.WashHover}, {"WashChip", p.WashChip}, {"WashSelected", p.WashSelected}}
 		for i, w := range ladder {
 			if w.c.A == 0 || w.c.A == 255 {
@@ -27,12 +28,12 @@ func TestWashLadder(t *testing.T) {
 				t.Errorf("dark=%v: %s 比 %s 轻，梯子倒了", p.Dark, w.name, ladder[i-1].name)
 			}
 		}
-		for name, c := range map[string]ui.Color{"Ground": p.Ground, "Card": p.Card, "Popover": p.Popover, "Modal": p.Modal, "Code": p.Code} {
+		for name, c := range map[string]style.Color{"Ground": p.Ground, "Card": p.Card, "Popover": p.Popover, "Modal": p.Modal, "Code": p.Code} {
 			if c.A != 255 {
 				t.Errorf("dark=%v: 层 %s 必须不透明，alpha=%d", p.Dark, name, c.A)
 			}
 		}
-		if got := p.Wash(Ghost, false, false); got != ui.Transparent {
+		if got := p.Wash(Ghost, false, false); got != style.Transparent {
 			t.Errorf("dark=%v: 幽灵控件静息应透明，得到 %v", p.Dark, got)
 		}
 		if p.Wash(Filled, true, false) != p.WashSelected || p.Wash(Ghost, true, false) != p.WashHover {
@@ -52,7 +53,7 @@ func TestGroundVeil(t *testing.T) {
 	if veil != p.Ground.Alpha(GroundVeil) {
 		t.Fatalf("有材质时窗口底应是 Ground × %.2f", GroundVeil)
 	}
-	ground := veil.Over(ui.Hex("#898c8d"))
+	ground := veil.Over(style.Hex("#898c8d"))
 	if r := contrast(ground, p.InkMuted); r < 4.5 {
 		t.Errorf("深色窗口底压在亮材质上，次要文字对比度 %.1f:1，低于 4.5:1", r)
 	}
@@ -85,12 +86,13 @@ func TestSettings(t *testing.T) {
 // 地方都得透出品红。透不出来，就是铺了不透明的面。代码画布按设计是实的，
 // 拿它当反向对照 —— 检查器要是连它也说「透」，就是检查器坏了。
 func TestComponentsLetTheMaterialThrough(t *testing.T) {
-	magenta := ui.Hex("#ff00ff")
+	magenta := style.Hex("#ff00ff")
 	for _, dark := range []bool{false, true} {
 		s := &GalleryState{Opacity: 0.3}
-		tt := ui.NewTester(func(c *ui.Context) {
-			Gallery(c, For(dark), s)
-			c.Root().Background(magenta)
+		tt := ui.NewTester(func() {
+			c := ui.Current()
+			Gallery(For(dark), s)
+			c.Root().Style(style.Background(magenta))
 		}, 1200, 760)
 		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 		tt.SetDark(dark)
@@ -134,7 +136,7 @@ func TestComponentsLetTheMaterialThrough(t *testing.T) {
 func TestGalleryShots(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		s := &GalleryState{}
-		tt := ui.NewTester(func(c *ui.Context) { Gallery(c, For(dark), s) }, 1200, 760)
+		tt := ui.NewTester(func() { Gallery(For(dark), s) }, 1200, 760)
 		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 		tt.SetDark(dark)
 		tt.Frame()
@@ -175,8 +177,8 @@ func shot(t *testing.T, tt *ui.Tester, path string) {
 }
 
 // contrast 是 WCAG 对比度（1~21）。
-func contrast(a, b ui.Color) float64 {
-	l := func(c ui.Color) float64 {
+func contrast(a, b style.Color) float64 {
+	l := func(c style.Color) float64 {
 		ch := func(v uint8) float64 {
 			s := float64(v) / 255
 			if s <= 0.03928 {

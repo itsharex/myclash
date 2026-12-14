@@ -1,6 +1,9 @@
 package acrylic
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 var (
 	iconFiles   = Lucide(`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>`)
@@ -27,98 +30,111 @@ type GalleryState struct {
 // Gallery 是整套组件的样板间：窗口底 + 侧栏 + 一张工作卡，每种组件摆一份，
 // 外加一块按设计保持不透明的代码画布作对照。新项目照它搭外壳；改了组件，
 // 跑 acrylic_test 的截图看一眼（ACRYLIC_SHOT=目录）。
-func Gallery(c *ui.Context, p Palette, s *GalleryState) {
+func Gallery(p Palette, s *GalleryState) {
+	c := ui.Current()
 	c.SetTheme(Theme(p))
 	if s.ListW == 0 {
 		s.ListW = 220
 	}
-	Ground(c, p)
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+	Ground(p)
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
 		// 侧栏：直接坐在窗口底上，不铺底。
-		ui.Column(c).Width(240).Shrink(0).FillHeight().Padding(16, 10).Gap(6).Children(func() {
-			ui.Text(c, "分支").FontSize(10.5).FontWeight(WeightSemibold).TextColor(p.InkSubtle)
-			SearchField(c, p, &s.Filter, "筛选分支")
+		ui.Column().Style(style.Width(240), style.NoShrink(true), style.Height(style.Fill), style.Padding(16, 10), style.Gap(6)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("分支").Style(style.FontSize(10.5), style.FontWeight(style.Weight(WeightSemibold)), style.TextColor(p.InkSubtle))
+			SearchField(p, &s.Filter, "筛选分支")
 			for i, name := range []string{"main", "feature/acrylic", "release/v1"} {
-				Row(c, p, i == s.Selected).Label(name).Children(func() {
-					ui.Text(c, name).FontSize(T(TextBodySM)).TextColor(p.InkMuted).Grow(1)
+				Row(p, i == s.Selected).Label(name).Children(func() {
+					// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(name).Style(style.FontSize(T(TextBodySM)), style.TextColor(p.InkMuted), style.Grow(1))
 					if i == 0 {
-						Chip(c, p, "HEAD", p.Ink)
+						Chip(p, "HEAD", p.Ink)
 					}
 				})
 			}
 		})
 
-		ui.Column(c).Grow(1).FillHeight().Padding(CardGap).Children(func() {
-			Card(c, p, s.Opacity).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Padding(CardGap)).Children(func() {
+			Card(p, s.Opacity).Children(func() {
 				// 工具栏：坐在卡片上，不铺底。
-				ui.Row(c).Height(44).Shrink(0).FillWidth().Padding(0, 10).Gap(8).
-					AlignItems(ui.Center).Children(func() {
-					SegmentedIcons(c, p, &s.View,
+				ui.Row().Style(style.Height(44), style.NoShrink(true), style.Width(style.Fill), style.Padding(0, 10), style.Gap(8), style.Align(style.Center)).Children(func() {
+					SegmentedIcons(p, &s.View,
 						Segment{"改动", iconFiles}, Segment{"历史", iconHistory}, Segment{"终端", iconTerm})
-					SegmentedText(c, p, &s.Mode, "统一", "并排")
-					ui.Spacer(c)
-					ToolButton(c, p, "抓取", iconFetch, false)
-					IconButton(c, p, "刷新", iconRefresh, false)
+					SegmentedText(p, &s.Mode, "统一", "并排")
+					ui.Spacer()
+					ToolButton(p, "抓取", iconFetch, false)
+					IconButton(p, "刷新", iconRefresh, false)
 				})
-				HeaderStrip(c, p).Label("栏头").Children(func() {
-					Chip(c, p, "M", p.Warning)
-					ui.Text(c, "acrylic/controls.go").Font("monospace").FontSize(T(TextBodySM)).TextColor(p.Ink)
-					ui.Spacer(c)
-					Checkbox(c, p, &s.Reviewed, "已 review")
+				HeaderStrip(p).Label("栏头").Children(func() {
+					Chip(p, "M", p.Warning)
+					// TODO(mygo 1.0): .TextColor(p.Ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("acrylic/controls.go").Style(style.Font("monospace"), style.FontSize(T(TextBodySM)), style.TextColor(p.Ink))
+					ui.Spacer()
+					Checkbox(p, &s.Reviewed, "已 review")
 				})
-				ui.Row(c).Grow(1).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+				ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 					// 列表栏：不铺底，和右边靠那条分隔条分家。
-					ui.Column(c).Width(s.ListW).Shrink(0).FillHeight().Padding(8).Gap(4).Children(func() {
-						SearchField(c, p, &s.Query, "筛选文件")
+					// TODO(mygo 1.0): .Width(s.ListW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Style(style.Width(s.ListW), style.NoShrink(true), style.Height(style.Fill), style.Padding(8), style.Gap(4)).Children(func() {
+						SearchField(p, &s.Query, "筛选文件")
 						for i, f := range []string{"acrylic.go", "tokens.go", "controls.go"} {
-							Row(c, p, i == 2).Label(f).Children(func() {
-								ui.Text(c, f).FontSize(T(TextBodySM)).TextColor(p.Ink).Grow(1)
-								ui.Text(c, "+12").FontSize(T(TextCaption)).TextColor(p.Success)
+							Row(p, i == 2).Label(f).Children(func() {
+								// TODO(mygo 1.0): .TextColor(p.Ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(f).Style(style.FontSize(T(TextBodySM)), style.TextColor(p.Ink), style.Grow(1))
+								// TODO(mygo 1.0): .TextColor(p.Success) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text("+12").Style(style.FontSize(T(TextCaption)), style.TextColor(p.Success))
 							})
 						}
 					})
-					Splitter(c, p, &s.ListW, 160, 360, 220, true)
-					ui.Column(c).Grow(1).FillHeight().Padding(16).Gap(12).Children(func() {
-						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-							if PrimaryButton(c, p, "提交", false).Clicked() {
+					Splitter(p, &s.ListW, 160, 360, 220, true)
+					ui.Column().Style(style.Grow(1), style.Height(style.Fill), style.Padding(16), style.Gap(12)).Children(func() {
+						ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+							// TODO(mygo 1.0): this handler changes s.Dialog, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+							PrimaryButton(p, "提交", false).OnClick(func() {
 								s.Dialog = true
-							}
-							Button(c, p, "取消", false)
-							Button(c, p, "不可用", true)
-							Kbd(c, p, "⌘↵")
+							})
+							Button(p, "取消", false)
+							Button(p, "不可用", true)
+							Kbd(p, "⌘↵")
 						})
-						ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-							Chip(c, p, "main", p.Accent)
-							Chip(c, p, "origin/main", p.Success)
-							Chip(c, p, "v1.0", p.Warning)
-							Checkbox(c, p, &s.Amend, "修改上次提交")
+						ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							Chip(p, "main", p.Accent)
+							Chip(p, "origin/main", p.Success)
+							Chip(p, "v1.0", p.Warning)
+							Checkbox(p, &s.Amend, "修改上次提交")
 						})
 						// 代码画布：按设计保持不透明（增删淡染从背景色现算）。
-						ui.Column(c).Grow(1).FillWidth().MinHeight(0).Radius(RadiusMD).
-							Background(p.Code).Border(1, p.Hairline).Padding(12).Gap(4).
+						// TODO(mygo 1.0): .Background(p.Code) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .Border(p.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Radius(RadiusMD), style.Background(p.Code), style.BorderWidth(1), style.BorderColor(p.Hairline), style.Padding(12), style.Gap(4)).
 							Label("代码画布").Children(func() {
 							for _, line := range []string{"func main() {", "\tacrylic.Gallery(c, p, &s)", "}"} {
-								ui.Text(c, line).Font("monospace").FontSize(T(TextBodySM)).TextColor(p.Ink)
+								// TODO(mygo 1.0): .TextColor(p.Ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(line).Style(style.Font("monospace"), style.FontSize(T(TextBodySM)), style.TextColor(p.Ink))
 							}
 						})
 					})
 				})
-				FooterStrip(c, p).Label("页脚").Children(func() {
-					ui.Text(c, "总计").FontSize(T(TextCaption)).TextColor(p.InkSubtle)
-					ui.Text(c, "+36 −4").Font("monospace").FontSize(T(TextCaption)).TextColor(p.InkMuted)
+				FooterStrip(p).Label("页脚").Children(func() {
+					// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("总计").Style(style.FontSize(T(TextCaption)), style.TextColor(p.InkSubtle))
+					// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("+36 −4").Style(style.Font("monospace"), style.FontSize(T(TextCaption)), style.TextColor(p.InkMuted))
 				})
 			})
 		})
 	})
 
-	Modal(c, p, &s.Dialog, func() {
-		ui.Text(c, "对话框是实色浮层").FontSize(16).FontWeight(WeightSemibold).TextColor(p.Ink)
-		ui.Text(c, "里面的控件照样用洗色：洗色不挑底。").FontSize(T(TextBodySM)).TextColor(p.InkMuted)
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Spacer(c)
-			if Button(c, p, "关闭", false).Clicked() {
+	Modal(p, &s.Dialog, func() {
+		// TODO(mygo 1.0): .TextColor(p.Ink) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("对话框是实色浮层").Style(style.FontSize(16), style.FontWeight(style.Weight(WeightSemibold)), style.TextColor(p.Ink))
+		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("里面的控件照样用洗色：洗色不挑底。").Style(style.FontSize(T(TextBodySM)), style.TextColor(p.InkMuted))
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			ui.Spacer()
+			Button(p, "关闭", false).OnClick(func() {
 				s.Dialog = false
-			}
+			})
 		})
 	})
 }

@@ -289,7 +289,7 @@ func (a *App) ready() {
 	a.connRates = map[string]connRate{}
 	// Pages cross-fade instead of snapping; springs keep a quick "push"
 	// responsive when the user is switching back and forth.
-	a.router.Transition = ui.TransitionNone
+	a.router.Transition = ui.PageNone
 	a.router.Animation = nil
 	a.proxyColsIdx = 3
 	a.proxySortIdx = 1

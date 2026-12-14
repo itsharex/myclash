@@ -3,6 +3,7 @@ package app
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/ui/acrylic"
@@ -58,7 +59,7 @@ func (a *App) paletteItems() []paletteItem {
 	}
 }
 
-func (a *App) commandPalette(c *ui.Context, p acrylic.Palette) {
+func (a *App) commandPalette(p acrylic.Palette) {
 	if !a.paletteOpen {
 		return
 	}
@@ -72,13 +73,17 @@ func (a *App) commandPalette(c *ui.Context, p acrylic.Palette) {
 	if a.paletteIndex >= len(hits) {
 		a.paletteIndex = 0
 	}
-	acrylic.Modal(c, p, &a.paletteOpen, func() {
-		ui.Column(c).Width(560).Gap(8).Children(func() {
-			ui.Text(c, "命令面板").FontSize(a.fs(16)).Bold()
-			input := ui.TextInput(c, &a.paletteQuery).Placeholder("搜索页面或操作").AutoFocus()
+	acrylic.Modal(p, &a.paletteOpen, func() {
+		ui.Column().Style(s.Width(560), s.Gap(8)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(a.fs(16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("命令面板").Style(s.FontSize(a.fs(16)), s.FontWeight(s.Bold))
+			// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep a.paletteQuery in a *ui.Signal and pass it
+			input := ui.TextInput(&a.paletteQuery).Placeholder("搜索页面或操作").AutoFocus()
+			// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
 			if input.Changed() {
 				a.paletteIndex = 0
 			}
+			// TODO(mygo 1.0): Submitted() is gone: run the code in .OnSubmit(func() { … })
 			if input.Submitted() && len(hits) > 0 {
 				item := hits[a.paletteIndex]
 				a.paletteOpen = false
@@ -86,17 +91,21 @@ func (a *App) commandPalette(c *ui.Context, p acrylic.Palette) {
 				return
 			}
 			if len(hits) == 0 {
-				ui.Text(c, "没有匹配的页面或操作。").TextColor(p.InkSubtle)
+				// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("没有匹配的页面或操作。").Style(s.TextColor(p.InkSubtle))
 				return
 			}
-			ui.Column(c).Gap(2).Children(func() {
+			ui.Column().Style(s.Gap(2)).Children(func() {
 				for i, item := range hits {
 					item := item
-					row := acrylic.Row(c, p, i == a.paletteIndex)
+					row := acrylic.Row(p, i == a.paletteIndex)
 					row.Children(func() {
-						ui.Text(c, item.label).FontSize(a.fs(12)).SingleLine().Grow(1)
+						// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(item.label).Style(s.FontSize(a.fs(12)), s.SingleLine(true), s.Grow(1))
 						if item.hint != "" {
-							ui.Text(c, item.hint).FontSize(a.fs(10)).TextColor(p.InkSubtle)
+							// TODO(mygo 1.0): .FontSize(a.fs(10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(item.hint).Style(s.FontSize(a.fs(10)), s.TextColor(p.InkSubtle))
 						}
 					})
 					if row.Hovered() {
@@ -108,7 +117,9 @@ func (a *App) commandPalette(c *ui.Context, p acrylic.Palette) {
 					}
 				}
 			})
-			ui.Text(c, "Enter 执行首个结果 · Esc 关闭").FontSize(a.fs(10)).TextColor(p.InkSubtle)
+			// TODO(mygo 1.0): .FontSize(a.fs(10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("Enter 执行首个结果 · Esc 关闭").Style(s.FontSize(a.fs(10)), s.TextColor(p.InkSubtle))
 		})
 	})
 }

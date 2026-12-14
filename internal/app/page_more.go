@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/core"
@@ -20,31 +21,31 @@ var connColumns = []ui.TableColumn{
 	{Title: "进程", Width: 120},
 	{Title: "规则", Width: 0},
 	{Title: "链路", Width: 0},
-	{Title: "实时 ↑/↓", Width: 130, Align: ui.End},
-	{Title: "上传", Width: 78, Align: ui.End},
-	{Title: "下载", Width: 78, Align: ui.End},
-	{Title: "时长", Width: 70, Align: ui.End},
-	{Title: "操作", Width: 116, Align: ui.End},
+	{Title: "实时 ↑/↓", Width: 130, Align: style.End},
+	{Title: "上传", Width: 78, Align: style.End},
+	{Title: "下载", Width: 78, Align: style.End},
+	{Title: "时长", Width: 70, Align: style.End},
+	{Title: "操作", Width: 116, Align: style.End},
 }
 
-func (a *App) pageConnections(c *ui.Context, p acrylic.Palette) {
+func (a *App) pageConnections(p acrylic.Palette) {
 	s := a.state.View()
-	a.header(c, p, "连接", "实时会话、规则与流量")
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		acrylic.SearchField(c, p, &a.connSearch, "搜索主机、进程、规则或链路")
-		ui.Spacer(c)
+	a.header(p, "连接", "实时会话、规则与流量")
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		acrylic.SearchField(p, &a.connSearch, "搜索主机、进程、规则或链路")
+		ui.Spacer()
 		label := "暂停"
 		if a.connPaused {
 			label = "继续"
 		}
-		if acrylic.Button(c, p, label, false).Clicked() {
+		if acrylic.Button(p, label, false).Clicked() {
 			a.toggleConnPaused()
 		}
-		if acrylic.Button(c, p, "关闭全部", !s.Started).Clicked() {
+		if acrylic.Button(p, "关闭全部", !s.Started).Clicked() {
 			a.closeAllConnections()
 		}
 	})
-	a.errorBar(c, p)
+	a.errorBar(p)
 
 	var rows []core.Connection
 	if a.connPaused {
@@ -52,15 +53,19 @@ func (a *App) pageConnections(c *ui.Context, p acrylic.Palette) {
 	} else {
 		rows = a.cachedConnections(s.Connections)
 	}
-	ui.Row(c).Gap(12).AlignItems(ui.Center).Wrap().Children(func() {
-		ui.Text(c, "排序").FontSize(a.fs(11)).TextColor(p.InkSubtle)
-		acrylic.SegmentedText(c, p, &a.connSortIdx, "时间", "上传", "下载", "速率")
-		ui.Spacer(c)
-		ui.Textf(c, "连接 %d · 累计 ↑ %s / ↓ %s", len(rows), format.Bytes(s.ConnUpload), format.Bytes(s.ConnDown)).
-			FontSize(11).TextColor(p.InkMuted)
+	ui.Row().Style(style.Gap(12), style.Align(style.Center), style.Wrap(true)).Children(func() {
+		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("排序").Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
+		acrylic.SegmentedText(p, &a.connSortIdx, "时间", "上传", "下载", "速率")
+		ui.Spacer()
+		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Textf("连接 %d · 累计 ↑ %s / ↓ %s", len(rows), format.Bytes(s.ConnUpload), format.Bytes(s.ConnDown)).
+			Style(style.FontSize(11), style.TextColor(p.InkMuted))
 	})
 	if len(rows) == 0 {
-		ui.Text(c, "当前没有匹配的连接。").TextColor(p.InkMuted)
+		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("当前没有匹配的连接。").Style(style.TextColor(p.InkMuted))
 		return
 	}
 	processes := false
@@ -71,41 +76,45 @@ func (a *App) pageConnections(c *ui.Context, p acrylic.Palette) {
 		}
 	}
 	if !processes {
-		ui.Text(c, "进程列为空：到 设置 → 高级内核 把 find-process-mode 设为 Always（会增加连接查找开销）。").FontSize(a.fs(11)).TextColor(p.InkSubtle)
+		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("进程列为空：到 设置 → 高级内核 把 find-process-mode 设为 Always（会增加连接查找开销）。").Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
 	}
-	ui.Column(c).Height(520).Background(ui.Transparent).Radius(8).Padding(10).Clip().Children(func() {
-		ui.Table(c, &a.connState, connColumns, len(rows), func(row, col int) {
+	ui.Column().Style(style.Height(520), style.Background(style.Transparent), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
+		// TODO(mygo 1.0): ui.Table takes the items and a key in 1.0, not a *ListState: ui.Table(items, key, columns, func(it T, col int) { … }); selection is .Select or .SelectMany
+		ui.Table(&a.connState, connColumns, len(rows), func(row, col int) {
 			conn := rows[row]
 			switch col {
 			case 0:
-				ui.Text(c, connHost(conn)).SingleLine().Tooltip(connHost(conn))
+				ui.Text(connHost(conn)).Style(style.SingleLine(true)).Tooltip(connHost(conn))
 			case 1:
-				ui.Text(c, connProcess(conn)).SingleLine().Tooltip(connProcess(conn))
+				ui.Text(connProcess(conn)).Style(style.SingleLine(true)).Tooltip(connProcess(conn))
 			case 2:
-				ui.Text(c, conn.Rule).SingleLine().Tooltip(conn.Rule)
+				ui.Text(conn.Rule).Style(style.SingleLine(true)).Tooltip(conn.Rule)
 			case 3:
-				ui.Text(c, strings.Join(conn.Chains, " → ")).SingleLine().Tooltip(strings.Join(conn.Chains, " → "))
+				ui.Text(strings.Join(conn.Chains, " → ")).Style(style.SingleLine(true)).Tooltip(strings.Join(conn.Chains, " → "))
 			case 4:
 				up, down := a.connRateFor(conn.ID)
-				ui.Textf(c, "↑%s ↓%s", format.Rate(int64(up)), format.Rate(int64(down))).FontSize(a.fs(11)).SingleLine()
+				// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Textf("↑%s ↓%s", format.Rate(int64(up)), format.Rate(int64(down))).Style(style.FontSize(a.fs(11)), style.SingleLine(true))
 			case 5:
-				ui.Text(c, format.Bytes(conn.Upload)).SingleLine()
+				ui.Text(format.Bytes(conn.Upload)).Style(style.SingleLine(true))
 			case 6:
-				ui.Text(c, format.Bytes(conn.Download)).SingleLine()
+				ui.Text(format.Bytes(conn.Download)).Style(style.SingleLine(true))
 			case 7:
-				ui.Text(c, time.Since(conn.Start).Round(time.Second).String()).SingleLine()
+				ui.Text(time.Since(conn.Start).Round(time.Second).String()).Style(style.SingleLine(true))
 			case 8:
-				if acrylic.Button(c, p, "详情", false).Clicked() {
+				if acrylic.Button(p, "详情", false).Clicked() {
 					a.connDetail = conn
 					a.connDetailOpen = true
 				}
-				if acrylic.Button(c, p, "关闭", false).Clicked() {
+				if acrylic.Button(p, "关闭", false).Clicked() {
 					a.closeConnection(conn.ID)
 				}
 			}
-		}).Grow(1)
+		}).Style(style.Grow(1))
 	})
-	a.connectionDetailModal(c, p)
+	a.connectionDetailModal(p)
 }
 
 func connProcess(c core.Connection) string {
@@ -136,48 +145,52 @@ func sortConnections(a *App, rows []core.Connection, by int) {
 }
 
 var ruleColumns = []ui.TableColumn{
-	{Title: "#", Width: 52, Align: ui.End},
+	{Title: "#", Width: 52, Align: style.End},
 	{Title: "类型", Width: 150},
 	{Title: "内容", Width: 0},
 	{Title: "策略", Width: 150},
-	{Title: "命中", Width: 70, Align: ui.End},
-	{Title: "操作", Width: 80, Align: ui.End},
+	{Title: "命中", Width: 70, Align: style.End},
+	{Title: "操作", Width: 80, Align: style.End},
 }
 
-func (a *App) pageRules(c *ui.Context, p acrylic.Palette) {
+func (a *App) pageRules(p acrylic.Palette) {
 	s := a.state.View()
-	a.header(c, p, "规则", "按匹配顺序列出当前生效规则")
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		acrylic.SearchField(c, p, &a.ruleSearch, "搜索类型、内容或策略")
-		ui.Spacer(c)
-		if acrylic.Button(c, p, "刷新", !s.Started).Clicked() {
+	a.header(p, "规则", "按匹配顺序列出当前生效规则")
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		acrylic.SearchField(p, &a.ruleSearch, "搜索类型、内容或策略")
+		ui.Spacer()
+		if acrylic.Button(p, "刷新", !s.Started).Clicked() {
 			a.refreshRules()
 		}
 	})
-	a.errorBar(c, p)
+	a.errorBar(p)
 
 	rows := filterRules(s.Rules, a.ruleSearch)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(rows) == 0 {
-		ui.Text(c, "没有匹配的规则。").TextColor(p.InkMuted)
+		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("没有匹配的规则。").Style(style.TextColor(p.InkMuted))
 		return
 	}
-	ui.Column(c).Height(520).Background(ui.Transparent).Radius(8).Padding(10).Clip().Children(func() {
-		ui.Table(c, &a.ruleState, ruleColumns, len(rows), func(row, col int) {
+	ui.Column().Style(style.Height(520), style.Background(style.Transparent), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
+		// TODO(mygo 1.0): ui.Table takes the items and a key in 1.0, not a *ListState: ui.Table(items, key, columns, func(it T, col int) { … }); selection is .Select or .SelectMany
+		ui.Table(&a.ruleState, ruleColumns, len(rows), func(row, col int) {
 			rule := rows[row]
 			switch col {
 			case 0:
-				ui.Textf(c, "%d", rule.Index+1)
+				ui.Textf("%d", rule.Index+1)
 			case 1:
-				ui.Text(c, rule.Type).SingleLine()
+				ui.Text(rule.Type).Style(style.SingleLine(true))
 			case 2:
-				ui.Text(c, rule.Payload).SingleLine()
+				ui.Text(rule.Payload).Style(style.SingleLine(true))
 			case 3:
-				ui.Text(c, rule.Proxy).SingleLine()
+				ui.Text(rule.Proxy).Style(style.SingleLine(true))
 			case 4:
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if rule.Extra != nil {
-					ui.Textf(c, "%d", rule.Extra.HitCount)
+					ui.Textf("%d", rule.Extra.HitCount)
 				} else {
-					ui.Text(c, "—")
+					ui.Text("—")
 				}
 			case 5:
 				disabled := rule.Extra != nil && rule.Extra.Disabled
@@ -185,37 +198,37 @@ func (a *App) pageRules(c *ui.Context, p acrylic.Palette) {
 				if disabled {
 					label = "启用"
 				}
-				if acrylic.Button(c, p, label, false).Clicked() {
+				if acrylic.Button(p, label, false).Clicked() {
 					a.setRuleDisabled(rule.Index, !disabled)
 				}
 			}
-		}).Grow(1)
+		}).Style(style.Grow(1))
 	})
 }
 
-func (a *App) pageLogs(c *ui.Context, p acrylic.Palette) {
+func (a *App) pageLogs(p acrylic.Palette) {
 	// The list below caps at 600 rows; copying more is wasted work on every
 	// repaint (and a second copy of the same log data while paused).
 	logs := a.state.RecentLogs(600)
 	if a.logsPaused {
 		logs = a.frozenLogs
 	}
-	a.header(c, p, "日志", "内核实时日志")
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		acrylic.SearchField(c, p, &a.logSearch, "过滤日志")
-		ui.Spacer(c)
+	a.header(p, "日志", "内核实时日志")
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		acrylic.SearchField(p, &a.logSearch, "过滤日志")
+		ui.Spacer()
 		pause := "暂停"
 		if a.logsPaused {
 			pause = "继续"
 		}
-		if acrylic.Button(c, p, pause, false).Clicked() {
+		if acrylic.Button(p, pause, false).Clicked() {
 			a.toggleLogsPaused()
 		}
-		if acrylic.Button(c, p, "清空", false).Clicked() {
+		if acrylic.Button(p, "清空", false).Clicked() {
 			a.clearLogs()
 			a.frozenLogs = nil
 		}
-		if acrylic.Button(c, p, "复制", false).Clicked() {
+		if acrylic.Button(p, "复制", false).Clicked() {
 			var b strings.Builder
 			for _, e := range filterLogs(logs, a.logSearch) {
 				fmt.Fprintf(&b, "%-5s %s\n", e.Type, e.Payload)
@@ -223,10 +236,12 @@ func (a *App) pageLogs(c *ui.Context, p acrylic.Palette) {
 			mygo.Clipboard.WriteText(b.String())
 		}
 	})
-	a.errorBar(c, p)
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "级别").FontSize(a.fs(11)).TextColor(p.InkSubtle)
-		acrylic.SegmentedText(c, p, &a.logLevelFilter, "全部", "Debug", "Info", "Warning", "Error")
+	a.errorBar(p)
+	ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("级别").Style(style.FontSize(a.fs(11)), style.TextColor(p.InkSubtle))
+		acrylic.SegmentedText(p, &a.logLevelFilter, "全部", "Debug", "Info", "Warning", "Error")
 	})
 
 	rows := filterLogs(logs, a.logSearch)
@@ -244,16 +259,21 @@ func (a *App) pageLogs(c *ui.Context, p acrylic.Palette) {
 	if len(rows) > 600 {
 		rows = rows[len(rows)-600:]
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(rows) == 0 {
-		ui.Text(c, "暂无日志。").TextColor(p.InkMuted)
+		// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("暂无日志。").Style(style.TextColor(p.InkMuted))
 		return
 	}
 	a.logState.FollowEnd = !a.logsPaused
-	ui.Column(c).Height(520).Background(p.Code).Radius(8).Padding(10).Clip().Children(func() {
-		ui.List(c, &a.logState, len(rows), func(i int) {
+	// TODO(mygo 1.0): .Background(p.Code) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Height(520), style.Background(p.Code), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
+		// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+		ui.List(&a.logState, len(rows), func(i int) {
 			e := rows[i]
-			ui.Textf(c, "%-5s %s", e.Type, e.Payload).Font("monospace").FontSize(a.fs(12)).SingleLine()
-		}).Grow(1)
+			// TODO(mygo 1.0): .FontSize(a.fs(12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Textf("%-5s %s", e.Type, e.Payload).Style(style.Font("monospace"), style.FontSize(a.fs(12)), style.SingleLine(true))
+		}).Style(style.Grow(1))
 	})
 }
 

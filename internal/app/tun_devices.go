@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/platform"
@@ -115,29 +116,39 @@ func tunDeviceLabel(d platform.TunDevice, ourName string) string {
 // It exists because "TUN 创建失败" is not actionable on its own: the user needs to
 // see which devices are registered, which one is in use, and which leftovers are
 // safe to delete. Everything here is read through SetupAPI in-process.
-func (a *App) tunDeviceSection(c *ui.Context, p acrylic.Palette) {
+func (a *App) tunDeviceSection(p acrylic.Palette) {
 	devices, err := a.tunDevices()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if err != nil {
-		ui.Text(c, "无法枚举虚拟网卡："+err.Error()).FontSize(a.fs(11)).TextColor(p.Danger)
+		// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .TextColor(p.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("无法枚举虚拟网卡："+err.Error()).Style(s.FontSize(a.fs(11)), s.TextColor(p.Danger))
 		return
 	}
 	if len(devices) == 0 {
 		return
 	}
-	ui.Text(c, "系统中的 Wintun 虚拟网卡").FontSize(a.fs(11)).TextColor(p.InkSubtle)
+	// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text("系统中的 Wintun 虚拟网卡").Style(s.FontSize(a.fs(11)), s.TextColor(p.InkSubtle))
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, d := range devices {
 		device := d
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tunDeviceLabel(device, a.tunDevice)).FontSize(a.fs(11)).TextColor(p.InkMuted)
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextColor(p.InkMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(tunDeviceLabel(device, a.tunDevice)).Style(s.FontSize(a.fs(11)), s.TextColor(p.InkMuted))
 			if device.Bound {
 				// In use: no delete button at all, rather than a disabled one the
 				// user keeps clicking.
 				return
 			}
-			if acrylic.Button(c, p, "删除", false).Clicked() {
+			if acrylic.Button(p, "删除", false).Clicked() {
 				a.removeTunDevice(device.InstanceID, device.Name)
 			}
 		})
 	}
-	ui.Text(c, "「空闲」表示没有程序在用，可以删除；「使用中」是被某个程序占用的网卡，不会被删除。关闭 TUN 或退出时只会清理本应用自己创建的网卡。").FontSize(a.fs(11)).TextColor(p.InkSubtle)
+	// TODO(mygo 1.0): .FontSize(a.fs(11)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .TextColor(p.InkSubtle) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text("「空闲」表示没有程序在用，可以删除；「使用中」是被某个程序占用的网卡，不会被删除。关闭 TUN 或退出时只会清理本应用自己创建的网卡。").Style(s.FontSize(a.fs(11)), s.TextColor(p.InkSubtle))
 }
