@@ -3,6 +3,7 @@ package widgets
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,8 +12,8 @@ import (
 // reuse never panics or leaves stale points behind.
 func TestSparklineFuncReusesBuffers(t *testing.T) {
 	vals := []float64{1, 3, 2, 5, 4}
-	view := func(c *ui.Context) {
-		SparklineFunc(c, ui.RGB(0, 0, 0), len(vals), func(i int) float64 { return vals[i] }, 34)
+	view := func() {
+		SparklineFunc(s.RGB(0, 0, 0), len(vals), func(i int) float64 { return vals[i] }, 34)
 	}
 	tt := ui.NewTester(view, 200, 60)
 	tt.Frame()
@@ -24,8 +25,8 @@ func TestSparklineFuncReusesBuffers(t *testing.T) {
 }
 
 func TestSparklineEmpty(t *testing.T) {
-	tt := ui.NewTester(func(c *ui.Context) {
-		Sparkline(c, ui.RGB(0, 0, 0), nil, 34)
+	tt := ui.NewTester(func() {
+		Sparkline(s.RGB(0, 0, 0), nil, 34)
 	}, 200, 60)
 	tt.Frame()
 }

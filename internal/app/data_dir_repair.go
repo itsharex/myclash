@@ -31,7 +31,10 @@ func (a *App) dataDirNeedsRepair() bool {
 			return true
 		}
 	}
-	return !platform.IsSecurePath(a.dataDir)
+	// 注意：IsSecurePath 问的是「目录是不是被加固过（关闭继承）」——正常安装的
+	// 用户目录恰恰不加固，用它取反会让这条提示永远挂着、修复也永远清不掉。
+	// 这里要问的是「当前用户还能不能读」，交给平台的 ACL 检查。
+	return platform.DataDirACLNeedsRepair(a.dataDir)
 }
 
 // repairDataDirPermissions restores inherited permissions on the data tree.

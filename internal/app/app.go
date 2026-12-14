@@ -4,12 +4,14 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -17,16 +19,12 @@ import (
 	"myclash/internal/core"
 	"myclash/internal/platform"
 	"myclash/internal/settings"
-	"myclash/internal/ui/acrylic"
 	"myclash/internal/ui/format"
+	"myclash/internal/uistate"
 )
 
-type siteResult struct {
-	Name string
-	OK   bool
-	MS   int64
-	Err  string
-}
+// siteResult 是连通性测试的结果，类型定义在 uistate 里——界面只认那份。
+type siteResult = uistate.SiteResult
 
 // App is the composition root: it owns the window, the core host, the profile
 // store and every page's shared state. Pages are methods on *App, so they can
@@ -37,7 +35,11 @@ type App struct {
 	settings *settings.Store
 	profiles *config.Store
 	state    *core.State
-	dark     bool
+	// us is the UI's state in MyGo 1.0's retained mode: invalidate publishes
+	// into it on the UI thread, and every view binding follows the fields it
+	// reads. Views never touch state or settings directly.
+	us   *uistate.State
+	dark bool
 
 	host   core.Host
 	client *core.Client
@@ -157,11 +159,8 @@ type App struct {
 	lastTrafficPaint time.Time
 	lastConnPaint    time.Time
 
-	connState         ui.ListState
 	connDetailOpen    bool
 	connDetail        core.Connection
-	ruleState         ui.ListState
-	logState          ui.ListState
 	connSearch        string
 	ruleSearch        string
 	logSearch         string
@@ -186,12 +185,10 @@ type App struct {
 	lastTrafficSave   time.Time
 	lastTrafficFlush  time.Time
 	trafficPending    []trafficPoint
-	trafficState      ui.ListState
 	uwpApps           []platform.UWPApp
 	uwpSearch         string
 	uwpLoaded         bool
 	uwpBusy           bool
-	uwpList           ui.ListState
 	proxySearch       string
 	proxySortIdx      int
 	proxyExpanded     map[string]bool
@@ -263,6 +260,10 @@ type App struct {
 	lastTUNError    string
 	tunAdapterGen   int
 	tunDevicesCache *tunDeviceList
+	// 分级发布的时间戳：状态 / 低频数据 / 连通性结果。
+	lastStatePublish time.Time
+	lastAuxPublish   time.Time
+	lastSitePublish  time.Time
 	// tunLiveDevice is the adapter name this run actually created, which can
 	// differ from tunDevice when an override script replaces the tun block.
 	// Cleanup must target this name, or the real adapter is left behind and the
@@ -280,150 +281,217 @@ type App struct {
 	speedErrs      map[string]string
 	proxyProviders []core.Provider
 	ruleProviders  []core.Provider
-	proxyProvState ui.ListState
-	ruleProvState  ui.ListState
 }
 
-func (a *App) view(c *ui.Context) {
+func (a *App) view() {
 	// The hang watchdog only needs to know that the view is still being built.
 	// It is a plain atomic store: nothing here may take a lock the watchdog
 	// would then need after a deadlock.
+	c := ui.Current()
 	a.uiBeat.Store(time.Now().UnixNano())
-	p := acrylic.For(a.dark)
-	// Keep the component library's own text on the same scale as the pages,
-	// otherwise buttons and chips stay 12.5px while paragraphs grow and the UI
-	// looks like two different type sizes were pasted together.
-	acrylic.SetTextScale(a.fontFactor())
-	c.SetTheme(a.uiTheme(p))
-	s := a.settings.Get()
-	if s.UI.Preset == "solid" {
-		acrylic.Ground(c, p)
-	} else if s.UI.Preset == "glass" && !c.Vibrancy() {
-		// Platform without a system material: use the in-app glass shader,
-		// otherwise this preset would collapse to a flat transparent window.
-		c.Root().Material(glass.Glass{Style: glass.Regular})
-	} else {
-		c.Root().Background(ui.Transparent)
+	// Tests build an App by hand; a real one always has this (app_lifecycle).
+	if a.us == nil {
+		a.us = uistate.New()
 	}
 	// No window zoom. Zooming rebuilt the whole layout before each frame, made
 	// the window appear to come apart while the slider moved, and crashed at
 	// least once; it is also a control almost no desktop app offers. Text size
 	// is handled per element instead (see fs()), which is what people actually
 	// want when the UI "looks small".
-	if c.Zoom() != 1 {
+	// 缩放是窗口能力，只在建视图时读一次：用 Untrack 明说这是有意的。
+	if ui.Untrack(func() float32 { return c.Zoom() }) != 1 {
 		c.SetZoom(1)
+	}
+	// a.theme(), fs() and the root material are build-time values, so the shell
+	// is rebuilt when the look changes instead of keeping half-old colours and
+	// half-old type sizes.
+	ui.DynamicOn(a.shellKey, func(string) { a.shell(c) })
+}
+
+// shellKey is what the shell is rebuilt on: only the dimensions that decide
+// how it is built. Traffic and core state change every second and are bound,
+// not rebuilt.
+func (a *App) shellKey() string {
+	set := a.us.Settings.Get()
+	return strconv.FormatBool(a.us.Dark.Get()) + "|" +
+		set.UI.Preset + "|" + set.UI.Density + "|" +
+		strconv.FormatFloat(float64(a.us.FontFactor.Get()), 'f', 3, 32)
+}
+
+// shell builds the window frame once: top bar, sidebar, page area, status bar.
+func (a *App) shell(c *ui.Context) {
+	t := a.theme()
+	c.SetTheme(t)
+	// shell 由 shellKey 重建，所以这里读一次就够，不需要跟随。
+	set := a.us.Settings.Peek()
+	// The ground: a solid preset paints the theme's background, a glass preset
+	// leaves it transparent over the system material, or over the in-app glass
+	// shader on platforms without one. Vibrancy is a platform capability that
+	// does not change while the window is open, so it is read here.
+	switch {
+	case set.UI.Preset == "solid":
+		c.Root().Style(style.Background(t.Background))
+	case set.UI.Preset == "glass" && !c.Vibrancy().Peek():
+		c.Root().Material(glass.Glass{Style: glass.Regular})
+	default:
+		// 系统材质之上盖一层很薄的纱：既能留住玻璃的模糊，又让文字有对比度。
+		// 纱太厚会把材质糊成一片死色（浅色尤其明显）。
+		// 浅色要更实的底：0.34 会让深色壁纸透成脏灰，整窗看着像没上色。
+		veil := float32(0.68)
+		if t.Dark {
+			veil = 0.55
+		}
+		c.Root().Style(style.Background(t.Background.Alpha(veil)))
 	}
 
 	bar := c.TitleBar()
-	topH := bar.Bottom
-	if topH < 38 {
-		topH = 38
-	}
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Height(topH).Gap(10).AlignItems(ui.Center).
-			Padding(0, bar.Right+12, 0, bar.Left+14).DragWindow().
-			BorderWidth(0, 0, 1, 0).BorderColor(p.Hairline).Children(func() {
-			ui.Text(c, "myclash").FontSize(a.fs(14)).Bold()
-			ui.Text(c, "原生代理客户端").FontSize(a.fs(11)).TextColor(p.InkSubtle)
-			ui.Spacer(c)
-			s := a.state.View()
-			if s.Started {
-				acrylic.Chip(c, p, "运行中", p.Success)
-			} else {
-				acrylic.Chip(c, p, "已停止", p.InkSubtle)
-			}
-			if s.Mode != "" {
-				acrylic.Chip(c, p, modeLabel(s.Mode), p.InkSubtle)
-			}
-			if a.tunEnable {
-				acrylic.Chip(c, p, "TUN", p.Accent)
-			}
-			if platform.IsElevated() {
-				acrylic.Chip(c, p, "管理员", p.Success)
-			}
-		})
-
-		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-			a.sidebar(c, p)
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				ui.Scroll(c).Fill().Background(ui.Transparent).Clip().Gap(a.gap()).Padding(a.pagePad()).Children(func() {
-					a.router.View(c, func(r *ui.Route) {
-						switch {
-						case r.Match("/overview"):
-							r.Title("概览")
-							a.pageOverview(c, p)
-						case r.Match("/proxies"):
-							r.Title("代理")
-							a.pageProxies(c, p)
-						case r.Match("/profiles"):
-							r.Title("配置")
-							a.pageProfiles(c, p)
-						case r.Match("/connections"):
-							r.Title("连接")
-							a.pageConnections(c, p)
-						case r.Match("/traffic"):
-							r.Title("流量")
-							a.pageTraffic(c, p)
-						case r.Match("/rules"):
-							r.Title("规则")
-							a.pageRules(c, p)
-						case r.Match("/logs"):
-							r.Title("日志")
-							a.pageLogs(c, p)
-						case r.Match("/override"):
-							r.Title("覆写")
-							a.pageOverride(c, p)
-						case r.Match("/resources"):
-							r.Title("资源")
-							a.pageResources(c, p)
-						case r.Match("/tun"):
-							r.Title("TUN")
-							a.pageTUN(c, p)
-						case r.Match("/dns"):
-							r.Title("DNS")
-							a.pageDNS(c, p)
-						case r.Match("/sniffer"):
-							r.Title("嗅探")
-							a.pageSniffer(c, p)
-						case r.Match("/uwp"):
-							r.Title("UWP 回环")
-							a.pageUWP(c, p)
-						case r.Match("/sysproxy"):
-							r.Title("系统代理")
-							a.pageSysProxy(c, p)
-						case r.Match("/settings"):
-							r.Title("设置")
-							a.pageSettings(c, p)
-						default:
-							ui.Text(c, "页面不存在")
-						}
-					})
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		a.topBar(t, bar)
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch)).Children(func() {
+			a.sidebar()
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+				// 页面自己决定要不要滚动：带列表/表格的页面要一个"有界"的父
+				// 容器，塞进 ScrollView 里它们会被撑到全部行高（最多 4096 行），
+				// 于是既滚不动、又留一大片空白。
+				ui.Box().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).Children(func() {
+					ui.DynamicOn(func() string { return a.us.Page.Get() }, a.page)
 				})
-				a.statusStrip(c, p)
+				a.statusBar(t)
 			})
 		})
 	})
-	a.commandPalette(c, p)
+	a.commandPalette()
 }
 
-func (a *App) statusStrip(c *ui.Context, p acrylic.Palette) {
-	s := a.state.View()
-	ui.Row(c).Height(30).Background(ui.Transparent).Padding(0, 24).Gap(14).AlignItems(ui.Center).
-		BorderWidth(1, 0, 0, 0).BorderColor(p.Hairline).Children(func() {
-		ui.Textf(c, "↓ %s", format.Rate(s.Down)).FontSize(a.fs(11)).TextColor(p.InkSubtle)
-		ui.Textf(c, "↑ %s", format.Rate(s.Up)).FontSize(a.fs(11)).TextColor(p.InkSubtle)
-		ui.Textf(c, "连接 %d", len(s.Connections)).FontSize(a.fs(11)).TextColor(p.InkSubtle)
-		// Show the process's real memory (what Task Manager reports), falling
-		// back to the core's own counter where the OS figure is unavailable.
-		if mem := formatMemory(s.Memory); mem != "" {
-			ui.Textf(c, "内存 %s", mem).FontSize(a.fs(11)).TextColor(p.InkSubtle)
-		}
-		ui.Spacer(c)
-		a.mu.Lock()
-		status := a.status
-		a.mu.Unlock()
-		if status != "" {
-			ui.Text(c, status).FontSize(a.fs(11)).TextColor(p.InkSubtle)
-		}
+// topBar is the window's top: title, subtitle and status chips. The room the
+// window controls take is a Reader, so the height and the insets follow it.
+func (a *App) topBar(t *ui.Theme, bar ui.Reader[ui.TitleBar]) {
+	ui.Row().DragWindow().Style(
+		style.Width(style.Fill), style.Align(style.Center),
+		style.BorderWidth(0, 0, 1, 0), style.BorderColor(t.Border),
+		style.Dynamic(func() style.Attr {
+			b := bar.Get()
+			h := b.Bottom
+			if h < 38 {
+				h = 38
+			}
+			return style.Of(style.Height(h), style.Padding(0, b.Right+12, 0, b.Left+14))
+		}),
+	).Children(func() {
+		ui.Toolbar(func() {
+			ui.Text("myclash").Style(style.FontSize(a.fs(14)), style.FontWeight(style.Bold))
+			ui.Text("原生代理客户端").Style(style.FontSize(a.fs(11)), style.TextColor(t.TextMuted))
+			ui.Spacer()
+			ui.Badge(func() string {
+				switch {
+				case a.us.Busy.Get():
+					return "处理中"
+				case a.us.Started.Get():
+					return "运行中"
+				}
+				return "已停止"
+			})
+			ui.Show(func() bool { return a.us.Mode.Get() != "" }, func() {
+				ui.Badge(func() string { return modeLabel(a.us.Mode.Get()) })
+			})
+			if platform.IsElevated() {
+				ui.Text("管理员").Style(style.FontSize(a.fs(11)), style.TextColor(t.Success))
+			}
+		})
+	})
+}
+
+// page wraps the chosen page in the container it needs: pages with a List or
+// Table get a bounded box they can fill and scroll themselves; the rest get a
+// scrolling page. Putting a List inside a ScrollView would expand it to every
+// row and leave the window half empty.
+func (a *App) page(page string) {
+	pad, gap := a.pagePad(), a.gap()
+	if pageOwnsScroll(page) {
+		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Height(style.Fill),
+			style.MinHeight(0), style.Gap(gap), style.Padding(pad)).Children(func() {
+			a.pageContent(page)
+		})
+		return
+	}
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0),
+		style.Background(style.Transparent), style.Overflow(style.Clip),
+		style.Gap(gap), style.Padding(pad)).Children(func() {
+		a.pageContent(page)
+	})
+}
+
+func pageOwnsScroll(page string) bool {
+	switch page {
+	case "proxies", "connections", "rules", "logs", "resources", "uwp", "override":
+		return true
+	}
+	return false
+}
+
+// pageContent dispatches the page the sidebar chose. Each page builds once and
+// binds what changes inside it.
+func (a *App) pageContent(page string) {
+	switch page {
+	case "overview":
+		a.pageOverview()
+	case "proxies":
+		a.pageProxies()
+	case "profiles":
+		a.pageProfiles()
+	case "connections":
+		a.pageConnections()
+	case "traffic":
+		a.pageTraffic()
+	case "rules":
+		a.pageRules()
+	case "logs":
+		a.pageLogs()
+	case "override":
+		a.pageOverride()
+	case "resources":
+		a.pageResources()
+	case "tun":
+		a.pageTUN()
+	case "dns":
+		a.pageDNS()
+	case "sniffer":
+		a.pageSniffer()
+	case "uwp":
+		a.pageUWP()
+	case "sysproxy":
+		a.pageSysProxy()
+	case "settings":
+		a.pageSettings()
+	default:
+		ui.Text("页面不存在")
+	}
+}
+
+// statusBar is the window's bottom line: rates, connections, memory, mode and
+// the core version, each bound to a.us so a per-second change repaints a few
+// texts instead of the tree.
+func (a *App) statusBar(t *ui.Theme) {
+	meta := func(fn func() string) ui.Element {
+		return ui.Text(fn).Style(style.FontSize(a.fs(11)), style.TextColor(t.TextMuted))
+	}
+	ui.Row().Style(
+		style.Height(30), style.Background(style.Transparent), style.Padding(0, 24),
+		style.Gap(14), style.Align(style.Center),
+		style.BorderColor(t.Border), style.BorderWidth(1, 0, 0, 0),
+	).Children(func() {
+		meta(func() string { return "↓ " + format.Rate(a.us.Down.Get()) })
+		meta(func() string { return "↑ " + format.Rate(a.us.Up.Get()) })
+		meta(func() string { return "连接 " + strconv.Itoa(len(a.us.Connections.Get())) })
+		ui.Show(func() bool { return formatMemory(a.us.Memory.Get()) != "" }, func() {
+			meta(func() string { return "内存 " + formatMemory(a.us.Memory.Get()) })
+		})
+		ui.Spacer()
+		ui.Show(func() bool { return a.us.Mode.Get() != "" }, func() {
+			meta(func() string { return modeLabel(a.us.Mode.Get()) })
+		})
+		ui.Show(func() bool { return a.us.Version.Get() != "" }, func() {
+			meta(func() string { return "内核 " + a.us.Version.Get() })
+		})
 	})
 }

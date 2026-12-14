@@ -33,11 +33,19 @@ func (a *App) fs(size float32) float32 {
 	return size * a.fontFactor()
 }
 
-// fontFactor returns the user's multiplier, clamped.
+// fontFactor returns the user's multiplier, clamped. It reads the published
+// settings, so views never touch the store or the mutex-guarded fields; before
+// the first publish the startup copy is the only one there is.
 func (a *App) fontFactor() float32 {
-	a.mu.Lock()
-	f := a.bodySize
-	a.mu.Unlock()
+	var f float64
+	if a.us != nil {
+		f = a.us.Settings.Get().UI.FontSize
+	}
+	if f <= 0 {
+		a.mu.Lock()
+		f = a.bodySize
+		a.mu.Unlock()
+	}
 	if f <= 0 {
 		return fontFactorDefault
 	}

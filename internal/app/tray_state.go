@@ -72,6 +72,9 @@ func (a *App) updateTrayTooltip() {
 	} else if a.coreDegraded() {
 		state = "内核失联"
 	}
+	if a.tray == nil {
+		return
+	}
 	a.tray.SetToolTip("myclash · " + mode + " · " + state)
 }
 

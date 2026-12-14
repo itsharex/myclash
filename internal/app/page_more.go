@@ -2,16 +2,17 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/core"
-	"myclash/internal/ui/acrylic"
 	"myclash/internal/ui/format"
 )
 
@@ -20,92 +21,151 @@ var connColumns = []ui.TableColumn{
 	{Title: "进程", Width: 120},
 	{Title: "规则", Width: 0},
 	{Title: "链路", Width: 0},
-	{Title: "实时 ↑/↓", Width: 130, Align: ui.End},
-	{Title: "上传", Width: 78, Align: ui.End},
-	{Title: "下载", Width: 78, Align: ui.End},
-	{Title: "时长", Width: 70, Align: ui.End},
-	{Title: "操作", Width: 116, Align: ui.End},
+	{Title: "实时 ↑/↓", Width: 130, Align: style.End},
+	{Title: "上传", Width: 78, Align: style.End},
+	{Title: "下载", Width: 78, Align: style.End},
+	{Title: "时长", Width: 70, Align: style.End},
+	{Title: "操作", Width: 150, Align: style.End},
 }
 
-func (a *App) pageConnections(c *ui.Context, p acrylic.Palette) {
-	s := a.state.View()
-	a.header(c, p, "连接", "实时会话、规则与流量")
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		acrylic.SearchField(c, p, &a.connSearch, "搜索主机、进程、规则或链路")
-		ui.Spacer(c)
-		label := "暂停"
-		if a.connPaused {
-			label = "继续"
-		}
-		if acrylic.Button(c, p, label, false).Clicked() {
-			a.toggleConnPaused()
-		}
-		if acrylic.Button(c, p, "关闭全部", !s.Started).Clicked() {
-			a.closeAllConnections()
-		}
-	})
-	a.errorBar(c, p)
+// 页面自己的检索、排序与暂停是这一页的事，不塞回 App 的互斥字段：它们只影响
+// 视图，留在信号里，视图绑定它们就能更新，离开再回来也还在。
+var (
+	connQuery    = ui.NewSignal("")
+	connSort     = ui.NewSignal(0)
+	connSelected = ui.NewSignal("")
+	connPause    = ui.NewSignal(false)
+	ruleQuery    = ui.NewSignal("")
+	logQuery     = ui.NewSignal("")
+	logLevel     = ui.NewSignal(0)
+)
 
-	var rows []core.Connection
-	if a.connPaused {
-		rows = a.cachedConnections(a.frozenConns)
-	} else {
-		rows = a.cachedConnections(s.Connections)
-	}
-	ui.Row(c).Gap(12).AlignItems(ui.Center).Wrap().Children(func() {
-		ui.Text(c, "排序").FontSize(a.fs(11)).TextColor(p.InkSubtle)
-		acrylic.SegmentedText(c, p, &a.connSortIdx, "时间", "上传", "下载", "速率")
-		ui.Spacer(c)
-		ui.Textf(c, "连接 %d · 累计 ↑ %s / ↓ %s", len(rows), format.Bytes(s.ConnUpload), format.Bytes(s.ConnDown)).
-			FontSize(11).TextColor(p.InkMuted)
+// pageHead 画页面标题：一行主标题、一行说明，颜色只取主题 token。
+func pageHead(t *ui.Theme, title, sub string) {
+	ui.Column().Style(style.Gap(2)).Children(func() {
+		ui.Text(title).Style(style.FontSize(headPx(t, 24)), style.FontWeight(style.Bold), style.TextColor(t.Text))
+		ui.Text(sub).Style(style.FontSize(bodyPx(t, 12)), style.TextColor(t.TextMuted))
 	})
-	if len(rows) == 0 {
-		ui.Text(c, "当前没有匹配的连接。").TextColor(p.InkMuted)
-		return
-	}
-	processes := false
-	for _, c := range rows {
-		if connProcess(c) != "—" {
-			processes = true
-			break
+}
+
+// headPx 把标题的设计像素换成当前字号：标题随字号放大得比正文慢，
+// 免得字号一调，页面标题就比内容高出一倍。
+func headPx(t *ui.Theme, n float32) float32 {
+	return n * float32(math.Sqrt(float64(t.FontSize/11)))
+}
+
+// bodyPx 把正文的设计像素换成当前主题的字号。
+func bodyPx(t *ui.Theme, n float32) float32 { return t.FontSize * n / 11 }
+
+// errorLine 只在有错误时出现一行提示。
+func errorLine(t *ui.Theme, msg func() string) {
+	ui.Show(func() bool { return strings.TrimSpace(msg()) != "" }, func() {
+		ui.Text(msg).Style(style.FontSize(bodyPx(t, 12)), style.TextColor(t.Danger))
+	})
+}
+
+func (a *App) pageConnections() {
+	t := a.theme()
+	pageHead(t, "连接", "实时会话、规则与流量")
+
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.SearchField(connQuery).Placeholder("搜索主机、进程、规则或链路").Style(style.Width(300))
+		ui.Spacer()
+		ui.Button(func() string {
+			if connPause.Get() {
+				return "继续"
+			}
+			return "暂停"
+		}).OnClick(func() {
+			a.toggleConnPaused()
+			connPause.Set(a.connPaused)
+		})
+		ui.Button("关闭全部").Disabled(func() bool { return !a.us.Started.Get() }).OnClick(a.closeAllConnections)
+	})
+	errorLine(t, func() string { return a.us.ErrMsg.Get() })
+
+	// 一条 memo：连接流、检索词、排序与暂停任一变化都重算一次，重绘时不再遍历。
+	rows := ui.NewMemoFunc(func() []core.Connection {
+		src := a.us.Connections.Get()
+		if connPause.Get() {
+			src = a.frozenConns
 		}
-	}
-	if !processes {
-		ui.Text(c, "进程列为空：到 设置 → 高级内核 把 find-process-mode 设为 Always（会增加连接查找开销）。").FontSize(a.fs(11)).TextColor(p.InkSubtle)
-	}
-	ui.Column(c).Height(520).Background(ui.Transparent).Radius(8).Padding(10).Clip().Children(func() {
-		ui.Table(c, &a.connState, connColumns, len(rows), func(row, col int) {
-			conn := rows[row]
+		list := filterConnections(src, connQuery.Get())
+		sortConnections(a, list, connSort.Get())
+		return list
+	}, nil)
+
+	ui.Row().Style(style.Gap(12), style.Align(style.Center), style.Wrap(true)).Children(func() {
+		ui.Text("排序").Style(style.FontSize(bodyPx(t, 11)), style.TextColor(t.TextMuted))
+		ui.Segmented(connSort, "时间", "上传", "下载", "速率")
+		ui.Spacer()
+		ui.Text(func() string {
+			return fmt.Sprintf("连接 %d · 累计 ↑ %s / ↓ %s", len(rows.Get()), format.Bytes(a.us.ConnUp.Get()), format.Bytes(a.us.ConnDown.Get()))
+		}).Style(style.FontSize(bodyPx(t, 11)), style.TextColor(t.TextMuted))
+	})
+	ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
+		ui.Text("当前没有匹配的连接。").Style(style.TextColor(t.TextMuted))
+	})
+	ui.Show(func() bool {
+		list := rows.Get()
+		if len(list) == 0 {
+			return false
+		}
+		for _, c := range list {
+			if connProcess(c) != "—" {
+				return false
+			}
+		}
+		return true
+	}, func() {
+		ui.Text("进程列为空：到 设置 → 高级内核 把 find-process-mode 设为 Always（会增加连接查找开销）。").
+			Style(style.FontSize(bodyPx(t, 11)), style.TextColor(t.TextMuted))
+	})
+
+	// 撑满剩余高度：表格自己滚动，窗口多高就用多高，不再留一大片空白。
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
+		ui.Table(rows, func(c core.Connection) string { return c.ID }, connColumns, func(c core.Connection, col int) {
 			switch col {
 			case 0:
-				ui.Text(c, connHost(conn)).SingleLine().Tooltip(connHost(conn))
+				ui.Text(connHost(c)).Style(style.SingleLine(true)).Tooltip(connHost(c))
 			case 1:
-				ui.Text(c, connProcess(conn)).SingleLine().Tooltip(connProcess(conn))
+				ui.Text(connProcess(c)).Style(style.SingleLine(true)).Tooltip(connProcess(c))
 			case 2:
-				ui.Text(c, conn.Rule).SingleLine().Tooltip(conn.Rule)
+				ui.Text(c.Rule).Style(style.SingleLine(true)).Tooltip(c.Rule)
 			case 3:
-				ui.Text(c, strings.Join(conn.Chains, " → ")).SingleLine().Tooltip(strings.Join(conn.Chains, " → "))
+				chain := strings.Join(c.Chains, " → ")
+				ui.Text(chain).Style(style.SingleLine(true)).Tooltip(chain)
 			case 4:
-				up, down := a.connRateFor(conn.ID)
-				ui.Textf(c, "↑%s ↓%s", format.Rate(int64(up)), format.Rate(int64(down))).FontSize(a.fs(11)).SingleLine()
+				ui.Text(func() string {
+					// 读一次连接流：速率每秒变，跟着快照一起刷新。
+					a.us.Connections.Get()
+					up, down := a.connRateFor(c.ID)
+					return fmt.Sprintf("↑%s ↓%s", format.Rate(int64(up)), format.Rate(int64(down)))
+				}).Style(style.FontSize(bodyPx(t, 11)), style.SingleLine(true))
 			case 5:
-				ui.Text(c, format.Bytes(conn.Upload)).SingleLine()
+				ui.Text(format.Bytes(c.Upload)).Style(style.SingleLine(true))
 			case 6:
-				ui.Text(c, format.Bytes(conn.Download)).SingleLine()
+				ui.Text(format.Bytes(c.Download)).Style(style.SingleLine(true))
 			case 7:
-				ui.Text(c, time.Since(conn.Start).Round(time.Second).String()).SingleLine()
+				ui.Text(func() string {
+					a.us.Connections.Get()
+					return time.Since(c.Start).Round(time.Second).String()
+				}).Style(style.SingleLine(true))
 			case 8:
-				if acrylic.Button(c, p, "详情", false).Clicked() {
-					a.connDetail = conn
-					a.connDetailOpen = true
-				}
-				if acrylic.Button(c, p, "关闭", false).Clicked() {
-					a.closeConnection(conn.ID)
-				}
+				ui.Row().Style(style.Gap(6)).Children(func() {
+					ui.Button("详情").OnClick(func() {
+						a.us.ConnDetailID.Set(c.ID)
+						a.us.ConnDetailOpen.Set(true)
+					})
+					ui.Button("关闭").OnClick(func() { a.closeConnection(c.ID) })
+				})
 			}
-		}).Grow(1)
+		}).Select(connSelected).RowLabel(connHost).Label("连接").OnActivate(func(c core.Connection) {
+			a.us.ConnDetailID.Set(c.ID)
+			a.us.ConnDetailOpen.Set(true)
+		}).Style(style.Grow(1), style.MinHeight(0))
 	})
-	a.connectionDetailModal(c, p)
+	a.connectionDetailModal()
 }
 
 func connProcess(c core.Connection) string {
@@ -136,48 +196,46 @@ func sortConnections(a *App, rows []core.Connection, by int) {
 }
 
 var ruleColumns = []ui.TableColumn{
-	{Title: "#", Width: 52, Align: ui.End},
+	{Title: "#", Width: 52, Align: style.End},
 	{Title: "类型", Width: 150},
 	{Title: "内容", Width: 0},
 	{Title: "策略", Width: 150},
-	{Title: "命中", Width: 70, Align: ui.End},
-	{Title: "操作", Width: 80, Align: ui.End},
+	{Title: "命中", Width: 70, Align: style.End},
+	{Title: "操作", Width: 80, Align: style.End},
 }
 
-func (a *App) pageRules(c *ui.Context, p acrylic.Palette) {
-	s := a.state.View()
-	a.header(c, p, "规则", "按匹配顺序列出当前生效规则")
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		acrylic.SearchField(c, p, &a.ruleSearch, "搜索类型、内容或策略")
-		ui.Spacer(c)
-		if acrylic.Button(c, p, "刷新", !s.Started).Clicked() {
-			a.refreshRules()
-		}
+func (a *App) pageRules() {
+	t := a.theme()
+	pageHead(t, "规则", "按匹配顺序列出当前生效规则")
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.SearchField(ruleQuery).Placeholder("搜索类型、内容或策略").Style(style.Width(300))
+		ui.Spacer()
+		ui.Button("刷新").Disabled(func() bool { return !a.us.Started.Get() }).OnClick(a.refreshRules)
 	})
-	a.errorBar(c, p)
+	errorLine(t, func() string { return a.us.ErrMsg.Get() })
 
-	rows := filterRules(s.Rules, a.ruleSearch)
-	if len(rows) == 0 {
-		ui.Text(c, "没有匹配的规则。").TextColor(p.InkMuted)
-		return
-	}
-	ui.Column(c).Height(520).Background(ui.Transparent).Radius(8).Padding(10).Clip().Children(func() {
-		ui.Table(c, &a.ruleState, ruleColumns, len(rows), func(row, col int) {
-			rule := rows[row]
+	rows := ui.NewMemoFunc(func() []core.Rule {
+		return filterRules(a.us.Rules.Get(), ruleQuery.Get())
+	}, nil)
+	ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
+		ui.Text("没有匹配的规则。").Style(style.TextColor(t.TextMuted))
+	})
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
+		ui.Table(rows, ruleKey, ruleColumns, func(rule core.Rule, col int) {
 			switch col {
 			case 0:
-				ui.Textf(c, "%d", rule.Index+1)
+				ui.Textf("%d", rule.Index+1)
 			case 1:
-				ui.Text(c, rule.Type).SingleLine()
+				ui.Text(rule.Type).Style(style.SingleLine(true))
 			case 2:
-				ui.Text(c, rule.Payload).SingleLine()
+				ui.Text(rule.Payload).Style(style.SingleLine(true)).Tooltip(rule.Payload)
 			case 3:
-				ui.Text(c, rule.Proxy).SingleLine()
+				ui.Text(rule.Proxy).Style(style.SingleLine(true))
 			case 4:
 				if rule.Extra != nil {
-					ui.Textf(c, "%d", rule.Extra.HitCount)
+					ui.Textf("%d", rule.Extra.HitCount)
 				} else {
-					ui.Text(c, "—")
+					ui.Text("—")
 				}
 			case 5:
 				disabled := rule.Extra != nil && rule.Extra.Disabled
@@ -185,76 +243,94 @@ func (a *App) pageRules(c *ui.Context, p acrylic.Palette) {
 				if disabled {
 					label = "启用"
 				}
-				if acrylic.Button(c, p, label, false).Clicked() {
-					a.setRuleDisabled(rule.Index, !disabled)
-				}
+				ui.Button(label).OnClick(func() { a.setRuleDisabled(rule.Index, !disabled) })
 			}
-		}).Grow(1)
+		}).RowLabel(func(r core.Rule) string { return r.Type + " " + r.Payload }).Label("规则")
 	})
 }
 
-func (a *App) pageLogs(c *ui.Context, p acrylic.Palette) {
-	// The list below caps at 600 rows; copying more is wasted work on every
-	// repaint (and a second copy of the same log data while paused).
-	logs := a.state.RecentLogs(600)
-	if a.logsPaused {
-		logs = a.frozenLogs
-	}
-	a.header(c, p, "日志", "内核实时日志")
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		acrylic.SearchField(c, p, &a.logSearch, "过滤日志")
-		ui.Spacer(c)
-		pause := "暂停"
-		if a.logsPaused {
-			pause = "继续"
-		}
-		if acrylic.Button(c, p, pause, false).Clicked() {
-			a.toggleLogsPaused()
-		}
-		if acrylic.Button(c, p, "清空", false).Clicked() {
+// ruleKey 是规则的稳定键：同一份规则表里出现序号与内容，足够唯一。
+func ruleKey(r core.Rule) string {
+	return fmt.Sprintf("%d\x00%s\x00%s", r.Index, r.Type, r.Payload)
+}
+
+func (a *App) pageLogs() {
+	t := a.theme()
+	pageHead(t, "日志", "内核实时日志")
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.SearchField(logQuery).Placeholder("过滤日志").Style(style.Width(300))
+		ui.Spacer()
+		ui.Button(func() string {
+			if a.us.LogsPaused.Get() {
+				return "继续"
+			}
+			return "暂停"
+		}).OnClick(a.toggleLogsPaused)
+		ui.Button("清空").OnClick(func() {
 			a.clearLogs()
 			a.frozenLogs = nil
-		}
-		if acrylic.Button(c, p, "复制", false).Clicked() {
+		})
+		ui.Button("复制").OnClick(func() {
 			var b strings.Builder
-			for _, e := range filterLogs(logs, a.logSearch) {
+			for _, e := range filterLogs(a.logSource(), logQuery.Get()) {
 				fmt.Fprintf(&b, "%-5s %s\n", e.Type, e.Payload)
 			}
 			mygo.Clipboard.WriteText(b.String())
-		}
+		})
 	})
-	a.errorBar(c, p)
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "级别").FontSize(a.fs(11)).TextColor(p.InkSubtle)
-		acrylic.SegmentedText(c, p, &a.logLevelFilter, "全部", "Debug", "Info", "Warning", "Error")
+	errorLine(t, func() string { return a.us.ErrMsg.Get() })
+	ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+		ui.Text("级别").Style(style.FontSize(bodyPx(t, 11)), style.TextColor(t.TextMuted))
+		ui.Segmented(logLevel, "全部", "Debug", "Info", "Warning", "Error")
 	})
 
-	rows := filterLogs(logs, a.logSearch)
-	if a.logLevelFilter > 0 {
-		levels := []string{"", "debug", "info", "warning", "error"}
-		level := levels[clampIdx(a.logLevelFilter, len(levels))]
-		kept := rows[:0]
-		for _, e := range rows {
-			if strings.EqualFold(e.Type, level) {
-				kept = append(kept, e)
+	lines := ui.NewMemoFunc(func() []logLine {
+		list := filterLogs(a.logSource(), logQuery.Get())
+		if n := logLevel.Get(); n > 0 {
+			levels := []string{"", "debug", "info", "warning", "error"}
+			level := levels[clampIdx(n, len(levels))]
+			kept := make([]core.LogEntry, 0, len(list))
+			for _, e := range list {
+				if strings.EqualFold(e.Type, level) {
+					kept = append(kept, e)
+				}
 			}
+			list = kept
 		}
-		rows = kept
-	}
-	if len(rows) > 600 {
-		rows = rows[len(rows)-600:]
-	}
-	if len(rows) == 0 {
-		ui.Text(c, "暂无日志。").TextColor(p.InkMuted)
-		return
-	}
-	a.logState.FollowEnd = !a.logsPaused
-	ui.Column(c).Height(520).Background(p.Code).Radius(8).Padding(10).Clip().Children(func() {
-		ui.List(c, &a.logState, len(rows), func(i int) {
-			e := rows[i]
-			ui.Textf(c, "%-5s %s", e.Type, e.Payload).Font("monospace").FontSize(a.fs(12)).SingleLine()
-		}).Grow(1)
+		out := make([]logLine, 0, len(list))
+		for i, e := range list {
+			out = append(out, logLine{n: i, e: e})
+		}
+		return out
+	}, nil)
+
+	ui.Show(func() bool { return len(lines.Get()) == 0 }, func() {
+		ui.Text("没有匹配的日志。").Style(style.TextColor(t.TextMuted))
 	})
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
+		ui.List(lines, func(l logLine) int { return l.n }, func(l logLine, row ui.ListRow) {
+			ui.Textf("%-5s %s", l.e.Type, l.e.Payload).
+				Style(style.Font("monospace"), style.FontSize(bodyPx(t, 12)), style.SingleLine(true))
+		}).Label("日志")
+	})
+}
+
+// logLine 是一行日志，连位置一起带走：列表的键就是位置，稳定且唯一。
+type logLine struct {
+	n int
+	e core.LogEntry
+}
+
+// logSource 是这一页读的那份日志：暂停时读冻结的那一份。
+func (a *App) logSource() []core.LogEntry {
+	if a.us.LogsPaused.Get() && a.frozenLogs != nil {
+		return a.frozenLogs
+	}
+	logs := a.us.Logs.Get()
+	if len(logs) > 600 {
+		logs = logs[len(logs)-600:]
+	}
+	return logs
 }
 
 func (a *App) refreshRules() {
@@ -270,7 +346,7 @@ func (a *App) refreshRules() {
 			a.setError(err)
 			return
 		}
-		a.updateUI(func() { a.state.SetRules(rules) })
+		a.updateUI(func() { a.us.Rules.Set(rules) })
 	}()
 }
 
@@ -289,15 +365,22 @@ func (a *App) closeAllConnections() {
 }
 
 func (a *App) toggleLogsPaused() {
-	if a.logsPaused {
+	if a.us.LogsPaused.Get() {
+		a.us.LogsPaused.Set(false)
 		a.logsPaused = false
 		a.frozenLogs = nil
+		a.invalidate()
 		return
 	}
-	// The log page only draws the newest 600 entries; freezing more only
-	// keeps a second copy of data the user cannot see.
-	a.frozenLogs = a.state.RecentLogs(600)
+	// 日志页只画最新的 600 条；多冻结只是留一份看不见的副本。
+	frozen := append([]core.LogEntry(nil), a.us.Logs.Get()...)
+	if len(frozen) > 600 {
+		frozen = frozen[len(frozen)-600:]
+	}
+	a.frozenLogs = frozen
 	a.logsPaused = true
+	a.us.LogsPaused.Set(true)
+	a.invalidate()
 }
 
 // filterConnections returns a slice the caller owns.

@@ -6,8 +6,10 @@ import (
 )
 
 const (
-	maxLogs        = 1200
-	maxConnections = 800
+	// 界面只展示最近这些。缓冲越大，两份副本（内核状态 + 界面快照）一起涨，
+	// 而且日志/连接每条都带着字符串。
+	maxLogs        = 400
+	maxConnections = 300
 )
 
 // Snapshot is an immutable view of the running core for the UI.

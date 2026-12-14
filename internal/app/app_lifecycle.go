@@ -19,7 +19,7 @@ import (
 	"myclash/internal/i18n"
 	"myclash/internal/platform"
 	"myclash/internal/settings"
-	"myclash/internal/ui/acrylic"
+	"myclash/internal/uistate"
 )
 
 func writeInstancePID(path string) {
@@ -44,6 +44,8 @@ func writeInstancePID(path string) {
 // skips this: two copies mean two cores, two system-proxy writers and the
 // "上不了网" state this app spent a long time escaping.
 func Run() error {
+	// 不调 GOGC：降它只是拿 CPU 换 RSS，且对"活数据"（规则表、geo、连接表）
+	// 无效。内存要按实测来砍，见设置 → 数据 里的内存诊断。
 	// Pin the name before the first Path() call: an unpackaged build otherwise
 	// derives the data directory from the executable file name, so
 	// `myclash-fx.exe` silently uses `%APPDATA%\myclash-fx` and starts from an
@@ -126,6 +128,7 @@ func Run() error {
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 	a := &App{
 		state:      core.NewState(),
+		us:         uistate.New(),
 		router:     ui.NewRouter("/overview"),
 		side:       "overview",
 		ctx:        rootCtx,
@@ -289,7 +292,7 @@ func (a *App) ready() {
 	a.connRates = map[string]connRate{}
 	// Pages cross-fade instead of snapping; springs keep a quick "push"
 	// responsive when the user is switching back and forth.
-	a.router.Transition = ui.TransitionNone
+	a.router.Transition = ui.PageNone
 	a.router.Animation = nil
 	a.proxyColsIdx = 3
 	a.proxySortIdx = 1
@@ -379,7 +382,7 @@ func (a *App) ready() {
 
 	a.notifications = s.App.Notifications
 
-	acrylic.SetAppearance(s.UI.Theme)
+	a.applyAppAppearance(s.UI.Theme)
 	a.dark = mygo.Theme.IsDark()
 	mygo.Theme.OnUpdated(func() {
 		a.dark = mygo.Theme.IsDark()
@@ -401,7 +404,10 @@ func (a *App) ready() {
 		Hidden:         mygo.App.WasOpenedAtLogin() || hasArg("--opened-at-login"),
 		Content:        ui.View(a.view),
 	}
-	acrylic.Window(&opts, a.dark, acrylic.NormalizeBlur(effectiveBlur(s.UI.Preset)))
+	// 透明底让合成器把背后的内容磨砂进来；材质档位由外观预设决定。
+	opts.Transparent = true
+	opts.BackgroundColor = hexColor(a.theme().Background)
+	opts.Vibrancy = vibrancyFor(effectiveBlur(s.UI.Preset))
 	if s.UI.Preset == "glass" {
 		opts.Vibrancy = mygo.VibrancyGlass
 	}
@@ -409,6 +415,8 @@ func (a *App) ready() {
 		opts.BackgroundColor = "#00000000"
 	}
 	a.win = mygo.NewWindow(opts)
+	// 视图只跑一次，所以第一次发布要在第一帧之前：否则首屏读到的全是零值。
+	a.publishAll()
 	// Task Scheduler is slow I/O; reconcile after the window exists so startup
 	// never waits for schtasks.
 	go a.reconcileLoginItem()

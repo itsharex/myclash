@@ -17,7 +17,6 @@ import (
 	"myclash/internal/core"
 	"myclash/internal/platform"
 	"myclash/internal/settings"
-	"myclash/internal/ui/acrylic"
 )
 
 func (a *App) applyMode(idx int) {
@@ -124,7 +123,7 @@ func (a *App) saveSettings() {
 		return
 	}
 	s := a.settings.Get()
-	acrylic.SetAppearance(s.UI.Theme)
+	a.applyAppAppearance(s.UI.Theme)
 	if a.win != nil {
 		a.invalidate()
 	}
@@ -228,6 +227,7 @@ func (a *App) syncProfile(uid string) {
 	a.errMsg = ""
 	a.mu.Unlock()
 	a.invalidate()
+	a.updateUI(func() { a.us.SetSync(uid, "syncing") })
 	go func() {
 		_, err := a.profiles.Sync(context.Background(), uid)
 		a.updateUI(func() {
@@ -235,8 +235,10 @@ func (a *App) syncProfile(uid string) {
 			a.busy = false
 			if err != nil {
 				a.errMsg = err.Error()
+				a.us.SetSync(uid, "失败："+err.Error())
 			} else {
 				a.status = "订阅已同步"
+				a.us.SetSync(uid, "ok")
 			}
 			a.mu.Unlock()
 		})
@@ -248,20 +250,25 @@ func (a *App) syncProfile(uid string) {
 }
 
 func (a *App) beginRename(uid, name string) {
-	a.renameUID = uid
-	a.renameText = name
+	// 走信号：普通字段赋值不通知界面，行内编辑器会"点不出来"。
+	a.us.RenameUID.Set(uid)
+	a.us.RenameText.Set(name)
+	a.us.RenameOpen.Set(true)
+	a.invalidate()
 }
 
 func (a *App) saveRename() {
-	if a.renameUID == "" || strings.TrimSpace(a.renameText) == "" {
+	uid, name := a.us.RenameUID.Peek(), strings.TrimSpace(a.us.RenameText.Peek())
+	if uid == "" || name == "" {
 		return
 	}
-	if err := a.profiles.Rename(a.renameUID, strings.TrimSpace(a.renameText)); err != nil {
+	if err := a.profiles.Rename(uid, name); err != nil {
 		a.setError(err)
 		return
 	}
-	a.renameUID = ""
-	a.renameText = ""
+	a.us.RenameOpen.Set(false)
+	a.us.RenameUID.Set("")
+	a.us.RenameText.Set("")
 	a.invalidate()
 }
 
@@ -594,4 +601,31 @@ func (a *App) toggleConnPaused() {
 	a.connFrozenVersion++
 	a.connPaused = true
 	a.invalidateConnCache()
+}
+
+// syncAllProfiles 一键同步全部订阅：全程后台串行，一份一份地写状态，界面只收
+// 信号。某一份失败只标它自己，不影响其余订阅。
+func (a *App) syncAllProfiles() {
+	list := a.profiles.List()
+	go func() {
+		for _, prof := range list {
+			if prof.Source != "subscription" || prof.URL == "" {
+				continue
+			}
+			uid := prof.UID
+			a.updateUI(func() { a.us.SetSync(uid, "syncing") })
+			_, err := a.profiles.Sync(context.Background(), uid)
+			if err != nil {
+				msg := err.Error()
+				if r := []rune(msg); len(r) > 36 {
+					msg = string(r[:36]) + "…"
+				}
+				a.updateUI(func() { a.us.SetSync(uid, "失败："+msg) })
+			} else {
+				a.updateUI(func() { a.us.SetSync(uid, "ok") })
+			}
+			a.invalidate()
+		}
+		a.invalidate()
+	}()
 }

@@ -1,10 +1,9 @@
 package app
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-
-	"myclash/internal/ui/acrylic"
 )
 
 func (a *App) openProfileEditor(uid string) {
@@ -16,53 +15,53 @@ func (a *App) openProfileEditor(uid string) {
 	buf := editor.NewBuffer(string(raw))
 	buf.SetLanguage(editor.LanguageFor("profile.yaml"))
 	a.baseEdit = &editor.State{Buffer: buf}
-	a.baseUID = uid
+	a.us.EditorUID.Set(uid)
+	a.invalidate()
 }
 
-func (a *App) pageProfileEditor(c *ui.Context, p acrylic.Palette) {
+func (a *App) pageProfileEditor() {
+	t := a.theme()
 	meta, ok := a.profiles.CurrentMeta()
-	name := a.baseUID
-	if ok && meta.UID == a.baseUID {
+	name := a.us.EditorUID.Peek()
+	if ok && meta.UID == a.us.EditorUID.Peek() {
 		name = meta.Name
 	}
-	ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		if acrylic.Button(c, p, "返回", false).Clicked() {
-			a.baseUID = ""
+	ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+		ui.Button("返回").OnClick(func() {
+			a.us.EditorUID.Set("")
 			a.baseEdit = nil
-		}
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Textf(c, "编辑 %s", name).FontSize(a.fsHead(22)).Bold()
-			ui.Text(c, "保存后校验并重新应用；失败保留运行中配置").FontSize(a.fs(12)).TextColor(p.InkSubtle)
+			a.invalidate()
 		})
-		ui.Spacer(c)
-		if acrylic.PrimaryButton(c, p, "保存并应用", false).Clicked() {
-			a.saveBaseProfile()
-		}
+		ui.Column().Style(style.Gap(2)).Children(func() {
+			ui.Text("编辑 "+name).Style(style.FontSize(headPx(t, 22)), style.FontWeight(style.Bold), style.TextColor(t.Text))
+		})
+		ui.Spacer()
+		ui.PrimaryButton("保存并应用").OnClick(a.saveBaseProfile)
 	})
-	a.errorBar(c, p)
+	errorLine(t, func() string { return a.us.ErrMsg.Get() })
 
 	if a.baseEdit == nil {
-		ui.Text(c, "没有可编辑的内容。").TextColor(p.InkMuted)
+		ui.Text("没有可编辑的内容。").Style(style.TextColor(t.TextMuted))
 		return
 	}
-	ui.Column(c).Height(560).Background(p.Code).Radius(8).Padding(10).Clip().Children(func() {
-		editor.View(c, a.baseEdit).Fill()
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
+		editor.View(a.baseEdit).Style(style.Width(style.Fill), style.Height(style.Fill))
 	})
 }
 
 func (a *App) saveBaseProfile() {
-	if a.baseEdit == nil || a.baseUID == "" {
+	if a.baseEdit == nil || a.us.EditorUID.Peek() == "" {
 		return
 	}
 	raw := a.baseEdit.Buffer.String()
-	if err := a.profiles.SaveRaw(a.baseUID, []byte(raw)); err != nil {
+	if err := a.profiles.SaveRaw(a.us.EditorUID.Peek(), []byte(raw)); err != nil {
 		a.setError(err)
 		return
 	}
-	uid := a.baseUID
-	a.baseUID = ""
+	uid := a.us.EditorUID.Peek()
+	a.us.EditorUID.Set("")
 	a.baseEdit = nil
-	if a.profiles.Selected() == uid && a.state.View().Started {
+	if a.profiles.Selected() == uid && a.us.Started.Get() {
 		a.restartCore()
 	}
 	a.invalidate()

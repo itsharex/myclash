@@ -41,9 +41,12 @@ func (a *App) setupTray() {
 // reflects the current core and proxy state, then removes it again so the next
 // primary click shows the window rather than the menu.
 func (a *App) popupTrayMenu() {
-	if a.tray == nil {
+	if a.tray == nil || a.quitting.Load() {
 		return
 	}
+	// 退出过程中托盘可能已被销毁，而右键事件还排在主循环里：自己兜住，
+	// 不让一次菜单弹出把进程带崩。
+	defer func() { _ = recover() }()
 	a.tray.SetMenu(a.trayMenu())
 	a.tray.PopUpMenu()
 	a.tray.SetMenu(nil)
@@ -179,9 +182,10 @@ func (a *App) registerHotkeys() {
 	// Quitting must not depend on a profile that may have cleared its hotkeys.
 	register("CmdOrCtrl+Shift+Q", a.quitApp)
 	register("CmdOrCtrl+K", func() {
-		a.paletteOpen = !a.paletteOpen
-		a.paletteQuery = ""
-		a.paletteIndex = 0
+		// 命令面板的开关是界面状态，写信号；这里本来就是 UI 线程回调。
+		a.us.PaletteOpen.Set(!a.us.PaletteOpen.Peek())
+		a.us.PaletteQuery.Set("")
+		a.us.PaletteIndex.Set(0)
 		if a.win != nil {
 			a.uiHidden.Store(false)
 			a.uiBeat.Store(time.Now().UnixNano())

@@ -4,10 +4,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/platform"
-	"myclash/internal/ui/acrylic"
 )
 
 // fontPickerWidth keeps the closed picker from resizing as the name changes.
@@ -17,44 +17,53 @@ const fontPickerWidth = 260
 //
 // It is MyGo's native menu (ui.Menu), which is the same mechanism the tray and
 // context menus use, so the list can hold every font installed on the machine —
-// hundreds of entries — and scrolls natively. The previous version offered a
-// handful of hard-coded chips, which is not what a font picker is.
-func (a *App) fontPicker(c *ui.Context, p acrylic.Palette, onChange func()) {
+// hundreds of entries — and scrolls natively. The menu is built when it opens,
+// so it reads the current family then; the closed button follows the settings
+// signal instead of being rebuilt.
+func (a *App) fontPicker(t *ui.Theme, onChange func()) {
 	if a.fontChoices == nil {
 		a.loadFontChoices()
 	}
 
-	label := a.systemFontLabel()
-	button := ui.Row(c).Gap(8).AlignItems(ui.Center).Height(32).Padding(0, 10).
-		Radius(acrylic.RadiusMD).Width(fontPickerWidth).
-		Background(p.Wash(acrylic.Filled, false, false)).Border(1, p.Hairline)
-	button.Cursor(ui.CursorPointer)
+	button := ui.Row().Style(
+		style.Gap(8), style.Align(style.Center), style.Height(32), style.Padding(0, 10),
+		style.Width(fontPickerWidth), style.Radius(t.Radius),
+		style.Background(t.Surface), style.BorderWidth(1), style.BorderColor(t.Border),
+		style.Cursor(style.CursorPointer),
+	)
 	button.Children(func() {
-		ui.Text(c, label).FontSize(a.fs(12)).TextColor(p.Ink).SingleLine().Grow(1)
+		ui.Text(func() string { return a.fontChoiceLabel() }).
+			Style(style.FontSize(bodyPx(t, 12)), style.TextColor(t.Text), style.SingleLine(true), style.Grow(1))
 		// A caret so it reads as a drop-down rather than a button.
-		ui.Text(c, "▾").FontSize(a.fs(11)).TextColor(p.InkMuted)
+		ui.Text("▾").Style(style.FontSize(bodyPx(t, 11)), style.TextColor(t.TextMuted))
 	})
 	button.Menu(func(m *ui.Menu) {
 		// "System default" first, then every installed family.
-		if m.Item("系统默认（跟随 Windows）").Chosen() && a.fontFamily != "" {
+		m.Item("系统默认（跟随 Windows）").Checked(a.fontFamily == "").OnClick(func() {
+			if a.fontFamily == "" {
+				return
+			}
 			a.fontFamily = ""
 			onChange()
-			return
-		}
+		})
 		m.Separator()
 		for _, family := range a.fontChoices {
 			family := family
-			item := m.Item(family)
-			if strings.EqualFold(family, a.fontFamily) {
-				item.Checked(true)
-			}
-			if item.Chosen() {
+			m.Item(family).Checked(strings.EqualFold(family, a.fontFamily)).OnClick(func() {
 				a.fontFamily = family
 				onChange()
-				return
-			}
+			})
 		}
 	})
+}
+
+// fontChoiceLabel 是下拉框上显示的名字：读设置信号，所以改了字体它就跟着变。
+func (a *App) fontChoiceLabel() string {
+	set := a.us.Settings.Get()
+	if set.UI.FontFamily == "" {
+		return "系统默认"
+	}
+	return set.UI.FontFamily
 }
 
 // loadFontChoices reads the installed font families once.

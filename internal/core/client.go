@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -313,6 +314,8 @@ func (c *Client) providers(ctx context.Context, path string) ([]Provider, error)
 		}
 		list = append(list, p)
 	}
+	// map 迭代顺序是随机的：不排序的话每刷新一次行序都在跳，表格看着"自己乱变"。
+	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	return list, nil
 }
 

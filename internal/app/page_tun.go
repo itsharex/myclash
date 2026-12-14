@@ -4,148 +4,265 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"myclash/internal/platform"
 	"myclash/internal/settings"
-	"myclash/internal/ui/acrylic"
 )
 
-func (a *App) pageTUN(c *ui.Context, p acrylic.Palette) {
-	ui.Column(c).Gap(2).Children(func() {
-		ui.Text(c, "TUN").FontSize(a.fsHead(24)).Bold()
-		ui.Text(c, "虚拟网卡接管全局流量；开启需要管理员权限").FontSize(a.fs(12)).TextColor(p.InkSubtle)
-	})
-	a.errorBar(c, p)
+// TUN 表单的编辑缓冲。它们是界面自己的状态：值来自已保存的设置，改动在按下
+// 「保存并重启内核」时才写回设置。开关是例外，它一按就生效——用户按的就是
+// 「现在打开」。
+var (
+	tunEnableSig = ui.NewSignal(false)
+	tunStackSig  = ui.NewSignal(0)
+	tunDeviceSig = ui.NewSignal("")
+	tunMTUSig    = ui.NewSignal("")
+	tunRouteSig  = ui.NewSignal(false)
+	tunStrictSig = ui.NewSignal(false)
+	tunHijackSig = ui.NewSignal(false)
+	tunDetectSig = ui.NewSignal(false)
+)
 
-	card := a.panel(c, p, a.cardOpacity()).Padding(a.cardPad())
-	card.Children(func() {
-		// The checkbox reflects what is actually in effect, not the stored
-		// preference. Without elevation the preference can be true while no
-		// adapter exists, and a checked box then claims a tunnel that is not
-		// there. Clicking it in that state goes through the elevation path.
-		tunOn := a.tunActive()
-		label := "启用 TUN"
-		if a.tunEnable && !tunOn {
-			label = "启用 TUN（需要管理员权限）"
-		}
-		if acrylic.Checkbox(c, p, &tunOn, label).Changed() {
-			if !tunOn && a.tunEnable {
-				a.tunEnable = false
-				a.saveTUN()
-				a.cleanupTunAdapterAsync("关闭 TUN")
-			} else {
-				a.tunEnable = true
-				a.toggleTUN()
-			}
-		}
-		ui.Text(c, "栈").FontSize(a.fs(11)).TextColor(p.InkSubtle)
-		stack := acrylic.SegmentedText(c, p, &a.tunStackIdx, "System", "GVisor", "Mixed", "Mips")
-		if stack.Changed() {
-			a.saveTUN()
-		}
-		ui.Row(c).Gap(12).Children(func() {
-			acrylic.TextField(c, p, &a.tunDevice, acrylic.TextFieldOptions{Label: "网卡名", Width: 280})
-			mtuValue := fmt.Sprint(a.tunMTU)
-			acrylic.TextField(c, p, &mtuValue, acrylic.TextFieldOptions{Label: "MTU", Width: 120})
-			if n := atoiSafe(mtuValue); n > 0 && n != a.tunMTU {
-				a.tunMTU = n
-				a.saveTUN()
-			}
-		})
-		ui.Row(c).Gap(18).Wrap().Children(func() {
-			if acrylic.Checkbox(c, p, &a.tunAutoRoute, "自动路由").Changed() {
-				a.saveTUN()
-			}
-			if acrylic.Checkbox(c, p, &a.tunStrictRoute, "严格路由").Changed() {
-				a.saveTUN()
-			}
-			if acrylic.Checkbox(c, p, &a.tunDNSHijack, "DNS 劫持").Changed() {
-				a.saveTUN()
-			}
-			if acrylic.Checkbox(c, p, &a.tunAutoDetect, "自动探测接口").Changed() {
-				a.saveTUN()
-			}
-		})
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
-			if acrylic.PrimaryButton(c, p, "保存并重启内核", false).Clicked() {
-				a.saveTUN()
-				if a.tunEnable && !platform.IsElevated() {
-					a.setError(errors.New("TUN 需要管理员权限：请关闭 myclash 后右键「以管理员身份运行」"))
-					return
-				}
-				if a.state.View().Started {
-					a.restartCore()
-				}
-			}
-		})
-		ui.Text(c, "TUN 需要管理员权限。程序清单已声明需要管理员权限：双击或从开始菜单启动时会请求一次 UAC 确认（UAC 调到最低档则静默通过），之后每次运行都带管理员权限。关闭 TUN 或退出应用时会删除虚拟网卡。").FontSize(a.fs(11)).TextColor(p.InkSubtle)
-	})
+// pageTUN 是 TUN 页：一个开关，一张表单，一张诊断表。视图只跑一次，成败都
+// 是绑定。
+func (a *App) pageTUN() {
+	t := a.theme()
+	a.startLivePulse()
+	a.seedTunForm()
+	a.watchTunForm()
 
-	diag := a.panel(c, p, a.cardOpacity()).Padding(a.cardPad())
-	diag.Children(func() {
-		ui.Text(c, "诊断").Bold()
-		a.tunDiagRow(c, p, "权限", elevationText())
-		a.tunDiagRow(c, p, "协议栈", tunStacks[clampIdx(a.tunStackIdx, len(tunStacks))])
-		kind, failure := a.tunFailureSnapshot()
-		switch {
-		case !a.tunEnable:
-			a.tunDiagRow(c, p, "TUN", "未开启")
-		case !platform.IsElevated():
-			a.tunDiagRow(c, p, "TUN", "未生效（"+elevationShort()+"）")
-		case a.state.View().Started && a.tunAdapterSnapshot().Found:
-			a.tunDiagRow(c, p, "TUN", "已生效（虚拟网卡在运行）")
-		case a.state.View().Started && kind != tunFailureNone:
-			a.tunDiagRow(c, p, "TUN", "创建失败（"+tunFailureShort(kind)+"）")
-		case a.state.View().Started:
-			// The core is up but no adapter and no reported cause: still do not
-			// claim TUN works.
-			a.tunDiagRow(c, p, "TUN", "未生效（没有虚拟网卡）")
-		default:
-			a.tunDiagRow(c, p, "TUN", "已开启，等内核启动")
-		}
-		a.tunDiagRow(c, p, "内核", startedText(a.state.View().Started))
-		if probe := a.tunAdapterSnapshot(); probe.Found {
-			a.tunDiagRow(c, p, "网卡", probe.summary(a.tunDevice))
-		} else if a.tunEnable && !platform.IsElevated() {
-			a.tunDiagRow(c, p, "网卡", "尚未创建（提权后才会有）")
-		} else if !a.tunEnable {
-			a.tunDiagRow(c, p, "网卡", "已关闭，不占用系统网卡")
-		} else {
-			a.tunDiagRow(c, p, "网卡", probe.summary(a.tunDevice))
-		}
-		a.tunDiagRow(c, p, "系统代理", proxyText(a.systemProxy))
-		if a.tunEnable && !platform.IsElevated() {
-			ui.Text(c, "当前进程没有管理员权限，TUN 无法创建虚拟网卡。请关闭 myclash，右键「以管理员身份运行」后重新开启 TUN。").FontSize(a.fs(11)).TextColor(p.InkMuted)
-		}
-		if probe := a.tunAdapterSnapshot(); a.tunActive() && a.state.View().Started && probe.Checked && !probe.Found {
-			// The classified cause is already a full sentence; without one,
-			// explainTUNFailure states what is known and where to look.
-			ui.Text(c, failure).FontSize(a.fs(11)).TextColor(p.Danger)
-		}
-		a.tunDeviceSection(c, p)
-		if a.scriptOverridesTun() {
-			// The old sentence claimed the script overrides everything. That is
-			// true for the routing shape (stack, hijack list, route flags) but not
-			// for the adapter identity: enable, device and mtu are re-asserted
-			// after the script, because a device the app cannot name is a device
-			// it cannot manage. Say exactly that.
-			ui.Text(c, "覆写脚本里设置了 tun 段：协议栈、劫持与路由选项以脚本为准；开关、网卡名和 MTU 由本应用保证，脚本改了也不生效。").FontSize(a.fs(11)).TextColor(p.InkMuted)
-		}
-		if probe := a.tunAdapterSnapshot(); probe.Found && probe.Name != a.tunDevice {
-			// The script or mihomo picked a different name than the one in the box.
-			// Saying so avoids the "我改了名字怎么没生效" confusion.
-			ui.Text(c, "实际网卡名是「"+probe.Name+"」，不是设置的「"+a.tunDevice+"」。").FontSize(a.fs(11)).TextColor(p.InkMuted)
-		}
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			ui.Text("TUN").Style(s.FontSize(a.fsHead(24)), s.FontWeight(s.Bold), s.TextColor(t.Text))
+		})
+
+		ui.Show(func() bool { return a.us.ErrMsg.Get() != "" }, func() {
+			ui.Text(func() string { return a.us.ErrMsg.Get() }).
+				Style(s.FontSize(a.fs(12)), s.TextColor(t.Danger))
+		})
+
+		ui.Column().Style(s.Gap(12), s.Padding(14), s.Radius(t.Radius),
+			s.Background(t.Surface), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
+			a.tunEnableRow(t)
+
+			ui.Form(func() {
+				ui.Field("协议栈", func() {
+					ui.Segmented(tunStackSig, "System", "GVisor", "Mixed", "Mips")
+				})
+				ui.Field("网卡名", func() {
+					ui.TextInput(tunDeviceSig).Placeholder("myclash")
+				})
+				ui.Field("MTU", func() {
+					ui.TextInput(tunMTUSig).Placeholder("9000")
+				})
+				ui.Field("路由", func() {
+					ui.Row().Style(s.Gap(16), s.Wrap(true)).Children(func() {
+						ui.Checkbox(tunRouteSig, "自动路由")
+						ui.Checkbox(tunStrictSig, "严格路由")
+						ui.Checkbox(tunHijackSig, "DNS 劫持")
+						ui.Checkbox(tunDetectSig, "自动探测接口")
+					})
+				})
+			})
+
+			ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+				ui.Button("保存并重启内核").OnClick(func() { a.applyTunForm() })
+				ui.Button("只重载当前设置").OnClick(func() { a.restartCore() })
+			})
+		})
+
+		a.tunDiagnostics(t)
+		a.tunDeviceSection()
 	})
 }
 
-func (a *App) tunDiagRow(c *ui.Context, p acrylic.Palette, label, value string) {
-	ui.Row(c).Gap(10).Children(func() {
-		ui.Text(c, label).FontSize(a.fs(11)).TextColor(p.InkSubtle).Width(90)
-		ui.Text(c, value).FontSize(a.fs(11)).TextColor(p.InkMuted)
+// tunEnableRow 是卡片顶上那一行：解释 + 开关。
+//
+// 开关反映实际生效的状态，不是存储的偏好：没有提权时偏好可以是 true 而没有
+// 虚拟网卡，勾上就等于谎报一条不存在的隧道。在这种状态下去动它，走的是提权
+// 那条路。
+func (a *App) tunEnableRow(t *ui.Theme) {
+	ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+		ui.Column().Style(s.Gap(2), s.Grow(1)).Children(func() {
+			ui.Text("启用虚拟网卡").Style(s.FontSize(a.fs(14)), s.FontWeight(s.Bold), s.TextColor(t.Text))
+			ui.Text(func() string {
+				set := a.us.Settings.Get()
+				if !set.TUN.Enable {
+					return "关闭时完全走系统代理与规则分流"
+				}
+				if a.tunStateText() == "已生效（虚拟网卡在运行）" {
+					return "已生效：虚拟网卡在运行"
+				}
+				return "已写入配置，等内核启动虚拟网卡"
+			}).Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted))
+		})
+		ui.Switch(tunEnableSig, "")
 	})
+}
+
+// tunDiagnostics 是诊断表：每行一个绑定值，原因直接说在界面上，而不是让用户
+// 去猜「内核在运行，但没有找到 TUN 网卡」。
+func (a *App) tunDiagnostics(t *ui.Theme) {
+	ui.Column().Style(s.Gap(6), s.Padding(14), s.Radius(t.Radius),
+		s.Background(t.Surface), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
+		ui.Text("诊断").Style(s.FontSize(a.fs(12)), s.FontWeight(s.Bold), s.TextColor(t.Text))
+		a.tunDiag(t, "内核", func() string { return startedText(a.us.Started.Get()) })
+		a.tunDiag(t, "权限", elevationText)
+		a.tunDiag(t, "协议栈", func() string {
+			return tunStacks[clampIdx(tunStackSig.Get(), len(tunStacks))]
+		})
+		a.tunDiag(t, "TUN", func() string {
+			livePulse.Get()
+			return a.tunStateText()
+		})
+		a.tunDiag(t, "网卡", func() string {
+			livePulse.Get()
+			return a.tunDeviceText()
+		})
+		a.tunDiag(t, "系统代理", func() string {
+			return proxyText(a.us.Settings.Get().Proxy.SystemEnabled)
+		})
+		ui.Show(func() bool { return tunEnableSig.Get() && !platform.IsElevated() }, func() {
+			ui.Text(elevationShort()).
+				Style(s.FontSize(a.fs(11)), s.TextColor(t.Warning))
+		})
+	})
+}
+
+// tunDiag 是一行「标签 + 绑定值」。
+func (a *App) tunDiag(t *ui.Theme, label string, value func() string) {
+	ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
+		ui.Text(label).Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.Width(90))
+		ui.Text(value).Style(s.FontSize(a.fs(11)), s.TextColor(t.Text))
+	})
+}
+
+// tunStateText 是 TUN 的一句话状态。调用者读一次心跳，让探测结果能落到界面上。
+func (a *App) tunStateText() string {
+	if !tunEnableSig.Peek() {
+		return "未开启"
+	}
+	if !platform.IsElevated() {
+		return "未生效（" + elevationShort() + "）"
+	}
+	started := a.us.Started.Peek()
+	kind, _ := a.tunFailureSnapshot()
+	switch {
+	case started && a.tunAdapterSnapshot().Found:
+		return "已生效（虚拟网卡在运行）"
+	case started && kind != tunFailureNone:
+		return "创建失败（" + tunFailureShort(kind) + "）"
+	case started:
+		// 内核起来了，既没有网卡也没有报出的原因：仍然不能说 TUN 能用。
+		return "未生效（没有虚拟网卡）"
+	}
+	return "已开启，等内核启动"
+}
+
+// tunDeviceText 是诊断表里「网卡」一行。
+func (a *App) tunDeviceText() string {
+	probe := a.tunAdapterSnapshot()
+	switch {
+	case probe.Found:
+		return probe.summary(tunDeviceSig.Peek())
+	case tunEnableSig.Peek() && !platform.IsElevated():
+		return "尚未创建（提权后才会有）"
+	case !tunEnableSig.Peek():
+		return "已关闭，不占用系统网卡"
+	}
+	return probe.summary(tunDeviceSig.Peek())
+}
+
+// tunFormSnapshot 是表单对上的一份设置，只比它自己关心的字段：设置每秒都会
+// 被重新发布一次，只有真的变了才该覆盖用户正在写的表单。
+type tunFormSnapshot struct {
+	enable                            bool
+	stack                             int
+	device, mtu                       string
+	autoRoute, strict, hijack, detect bool
+}
+
+func tunSnapshotOf(set settings.Settings) tunFormSnapshot {
+	return tunFormSnapshot{
+		enable:    set.TUN.Enable,
+		stack:     tunStackIndex(set.TUN.Stack),
+		device:    set.TUN.Device,
+		mtu:       fmt.Sprint(set.TUN.MTU),
+		autoRoute: set.TUN.AutoRoute,
+		strict:    set.TUN.StrictRoute,
+		hijack:    set.TUN.DNSHijack,
+		detect:    set.TUN.AutoDetect,
+	}
+}
+
+// seedTunForm 把设置接进编辑缓冲：进页先种一次，之后设置真变了才同步（切配
+// 置、托盘改了设置）。
+func (a *App) seedTunForm() {
+	ui.Watch(func() tunFormSnapshot { return tunSnapshotOf(a.us.Settings.Get()) }, func(v, prev tunFormSnapshot) {
+		if v == prev {
+			return
+		}
+		tunEnableSig.Set(v.enable)
+		tunStackSig.Set(v.stack)
+		tunDeviceSig.Set(v.device)
+		tunMTUSig.Set(v.mtu)
+		tunRouteSig.Set(v.autoRoute)
+		tunStrictSig.Set(v.strict)
+		tunHijackSig.Set(v.hijack)
+		tunDetectSig.Set(v.detect)
+	})
+}
+
+// watchTunForm 把开关接到动作上：它一动就生效，不等保存。
+func (a *App) watchTunForm() {
+	ui.Watch(func() bool { return tunEnableSig.Get() }, func(v, _ bool) {
+		a.applyTunEnable(v)
+	})
+}
+
+// applyTunEnable 立即打开或关闭 TUN：打开走提权那条路，关闭顺手清掉网卡。
+func (a *App) applyTunEnable(on bool) {
+	if on == a.us.Settings.Peek().TUN.Enable {
+		return
+	}
+	a.tunEnable = on
+	if on {
+		a.toggleTUN()
+		return
+	}
+	a.saveTUN()
+	a.cleanupTunAdapterAsync("关闭 TUN")
+}
+
+// applyTunForm 把表单写回设置，需要时重启内核。
+func (a *App) applyTunForm() {
+	a.tunEnable = tunEnableSig.Peek()
+	a.tunStackIdx = clampIdx(tunStackSig.Peek(), len(tunStacks))
+	a.tunDevice = strings.TrimSpace(tunDeviceSig.Peek())
+	a.tunMTU = atoiSafe(strings.TrimSpace(tunMTUSig.Peek()))
+	a.tunAutoRoute = tunRouteSig.Peek()
+	a.tunStrictRoute = tunStrictSig.Peek()
+	a.tunDNSHijack = tunHijackSig.Peek()
+	a.tunAutoDetect = tunDetectSig.Peek()
+	a.saveTUN()
+	if a.tunEnable {
+		a.restartCore()
+	}
+	a.invalidate()
+}
+
+// tunStackIndex 把设置里的协议栈名换成下拉的序号。
+func tunStackIndex(name string) int {
+	for i, stack := range tunStacks {
+		if strings.EqualFold(stack, name) {
+			return i
+		}
+	}
+	return clampIdx(0, len(tunStacks))
 }
 
 func (a *App) saveTUN() {

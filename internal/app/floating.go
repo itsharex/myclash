@@ -2,11 +2,11 @@ package app
 
 import (
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"myclash/internal/ui/acrylic"
 	"myclash/internal/ui/format"
-	"myclash/internal/ui/icons"
+	"myclash/internal/ui/widgets"
 )
 
 func (a *App) setupFloating() {
@@ -42,29 +42,29 @@ func (a *App) toggleFloating() {
 		a.floating.Hide()
 	} else {
 		a.floating.Show()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		a.floating.Invalidate()
 	}
 }
 
-func (a *App) floatView(c *ui.Context) {
-	p := acrylic.For(a.dark)
-	c.SetTheme(a.uiTheme(p))
-	s := a.state.View()
-	ui.Column(c).Fill().Padding(10).DragWindow().Children(func() {
-		card := acrylic.Panel(c, p, 0.92).Fill().Padding(10)
-		card.Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "myclash").FontSize(a.fs(11)).Bold().TextColor(p.InkSubtle)
-				ui.Spacer(c)
-				acrylic.Chip(c, p, format.Rate(s.Down), p.Accent)
+func (a *App) floatView() {
+	t := a.theme()
+	ui.Current().SetTheme(t)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(10)).DragWindow().Children(func() {
+		widgets.Card(t).Style(style.Padding(10), style.Gap(6)).Children(func() {
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				ui.Text("myclash").Style(style.FontSize(bodyPx(t, 11)), style.FontWeight(style.Bold), style.TextColor(t.TextMuted))
+				ui.Spacer()
+				ui.Badge(func() string { return format.Rate(a.us.Down.Get()) })
 			})
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				acrylic.Icon(c, icons.ArrowDown, 14, p.Accent)
-				ui.Text(c, format.Rate(s.Down)).FontSize(a.fs(16)).Bold().TextColor(p.Ink)
-				acrylic.Icon(c, icons.ArrowUp, 14, p.Success)
-				ui.Text(c, format.Rate(s.Up)).FontSize(a.fs(14)).Bold().TextColor(p.InkMuted)
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text("↓").Style(style.FontSize(bodyPx(t, 13)), style.TextColor(t.Accent))
+				ui.Text(func() string { return format.Rate(a.us.Down.Get()) }).
+					Style(style.FontSize(bodyPx(t, 16)), style.FontWeight(style.Bold), style.TextColor(t.Text))
+				ui.Text("↑").Style(style.FontSize(bodyPx(t, 13)), style.TextColor(t.Success))
+				ui.Text(func() string { return format.Rate(a.us.Up.Get()) }).
+					Style(style.FontSize(bodyPx(t, 12)), style.TextColor(t.TextMuted))
 			})
-			ui.Textf(c, "连接 %d · %s", len(s.Connections), modeLabel(s.Mode)).FontSize(a.fs(10)).TextColor(p.InkSubtle)
 		})
 	})
 }
