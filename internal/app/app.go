@@ -419,7 +419,7 @@ func (a *App) page(page string) {
 
 func pageOwnsScroll(page string) bool {
 	switch page {
-	case "proxies", "connections", "rules", "logs":
+	case "proxies", "connections", "rules", "logs", "resources", "uwp", "override":
 		return true
 	}
 	return false

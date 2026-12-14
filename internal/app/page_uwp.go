@@ -89,7 +89,7 @@ func (a *App) pageUWP() {
 		ui.Button("全部允许").OnClick(func() { a.setUWPLoopbackMany(rows.Get(), true) })
 		ui.Button("全部移除").OnClick(func() { a.setUWPLoopbackMany(rows.Get(), false) })
 	})
-	ui.Column().Style(style.Height(520), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
 		ui.List(rows, func(app platform.UWPApp) string { return app.PackageFullName }, func(app platform.UWPApp, row ui.ListRow) {
 			ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 				ui.Column().Style(style.Gap(2), style.Grow(1)).Children(func() {

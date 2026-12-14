@@ -307,7 +307,7 @@ func (a *App) pageLogs() {
 	ui.Show(func() bool { return len(lines.Get()) == 0 }, func() {
 		ui.Text("没有匹配的日志。").Style(style.TextColor(t.TextMuted))
 	})
-	ui.Column().Style(style.Height(520), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
 		ui.List(lines, func(l logLine) int { return l.n }, func(l logLine, row ui.ListRow) {
 			ui.Textf("%-5s %s", l.e.Type, l.e.Payload).
 				Style(style.Font("monospace"), style.FontSize(bodyPx(t, 12)), style.SingleLine(true))

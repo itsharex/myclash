@@ -43,7 +43,7 @@ func (a *App) pageProfileEditor() {
 		ui.Text("没有可编辑的内容。").Style(style.TextColor(t.TextMuted))
 		return
 	}
-	ui.Column().Style(style.Height(560), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Radius(8), style.Padding(10), style.Overflow(style.Clip)).Children(func() {
 		editor.View(a.baseEdit).Style(style.Width(style.Fill), style.Height(style.Fill))
 	})
 }

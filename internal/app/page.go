@@ -879,6 +879,24 @@ func (a *App) settingsData(t *ui.Theme) {
 		})
 	})
 
+	// 内存账单：先量再砍。导出会在数据目录 logs/ 写一份 memstats.txt 与
+	// heap-*.pprof（用 go tool pprof 打开就能看到是哪些类型在占）。
+	ui.Text("内存").Style(s.FontSize(func() float64 { return float64(a.fs(13)) }), s.FontWeight(s.Bold))
+	ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+		ui.Button("查看内存账单").OnClick(func() { a.us.MemReport.Set(a.memoryReport()) })
+		ui.Button("导出内存报告").OnClick(func() {
+			go func() {
+				if err := a.exportMemoryReport(); err != nil {
+					a.setError(err)
+				}
+			}()
+		})
+	})
+	ui.Show(func() bool { return a.us.MemReport.Get() != "" }, func() {
+		ui.Text(func() string { return a.us.MemReport.Get() }).
+			Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
+	})
+
 	ui.Text("WebDAV 同步").Style(s.FontSize(func() float64 { return float64(a.fs(13)) }), s.FontWeight(s.Bold))
 	webURL := ui.NewSignal(a.webdavURL)
 	ui.Effect(func() { a.webdavURL = webURL.Get() })

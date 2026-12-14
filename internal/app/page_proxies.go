@@ -476,13 +476,8 @@ func (a *App) proxyNodeCard(t *ui.Theme, group, name string) {
 		s.Cursor(s.CursorPointer),
 	).Children(func() {
 		ui.Column().Style(s.Gap(2), s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(name).Style(s.FontSize(a.fs(13)), s.FontWeight(s.Bold), s.SingleLine(true), s.TextColor(t.Text))
-				ui.Show(current, func() {
-					ui.Text("使用中").Style(s.FontSize(a.fs(10)), s.TextColor(t.AccentText),
-						s.Padding(1, 6), s.Background(t.Accent), s.Radius(6))
-				})
-			})
+			// 选中状态已经由蓝边和底色说清楚了，不再加"使用中"标签。
+			ui.Text(name).Style(s.FontSize(a.fs(13)), s.FontWeight(s.Bold), s.SingleLine(true), s.TextColor(t.Text))
 			ui.Text(func() string {
 				livePulse.Get()
 				return a.proxyDelayText(name) + " · " + a.proxySpeedText(name)

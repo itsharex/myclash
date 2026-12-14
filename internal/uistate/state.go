@@ -46,6 +46,9 @@ type State struct {
 	SiteResults *ui.Signal[[]SiteResult]
 	SiteTesting *ui.Signal[bool]
 
+	// —— 内存账单（手动刷新）——
+	MemReport *ui.Signal[string]
+
 	// —— 订阅同步状态：uid → "syncing" / "ok" / "失败：…" ——
 	SyncState *ui.Signal[map[string]string]
 
@@ -112,6 +115,7 @@ func New() *State {
 		SiteResults: ui.NewSignalFunc([]SiteResult(nil), nil),
 		SiteTesting: ui.NewSignal(false),
 
+		MemReport:      ui.NewSignal(""),
 		SyncState:      ui.NewSignalFunc(map[string]string(nil), nil),
 		Settings:       ui.NewSignalFunc(settings.Settings{}, nil),
 		Profiles:       ui.NewSignalFunc([]config.Profile(nil), nil),

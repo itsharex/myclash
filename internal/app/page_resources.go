@@ -41,7 +41,7 @@ func sameProviders(a, b []core.Provider) bool {
 func (a *App) pageResources() {
 	t := a.theme()
 
-	ui.Column().Style(s.Gap(12)).Children(func() {
+	ui.Column().Style(s.Gap(12), s.Height(s.Fill), s.MinHeight(0)).Children(func() {
 		ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Column().Style(s.Gap(2)).Children(func() {
 				ui.Text("资源").Style(s.FontSize(a.fsHead(24)), s.FontWeight(s.Bold), s.TextColor(t.Text))
@@ -57,7 +57,7 @@ func (a *App) pageResources() {
 				Style(s.FontSize(a.fs(12)), s.TextColor(t.Danger))
 		})
 
-		ui.Column().Style(s.Gap(10), s.Padding(14), s.Radius(t.Radius),
+		ui.Column().Style(s.Gap(10), s.Padding(14), s.Radius(t.Radius), s.Grow(1), s.MinHeight(0),
 			s.Background(t.Surface), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
 			ui.Text("代理提供者").Style(s.FontSize(a.fs(12)), s.FontWeight(s.Bold), s.TextColor(t.Text))
 			ui.Show(func() bool { return len(proxyProviderRows.Get()) == 0 }, func() {
@@ -66,7 +66,11 @@ func (a *App) pageResources() {
 			ui.Show(func() bool { return len(proxyProviderRows.Get()) > 0 }, func() {
 				a.providerTable(t, func() []core.Provider { return proxyProviderRows.Get() }, false)
 			})
+		})
 
+		// 两张卡各自撑满一半高度：表格自己滚动，页面不留空。
+		ui.Column().Style(s.Gap(10), s.Padding(14), s.Radius(t.Radius), s.Grow(1), s.MinHeight(0),
+			s.Background(t.Surface), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
 			ui.Text("规则提供者").Style(s.FontSize(a.fs(12)), s.FontWeight(s.Bold), s.TextColor(t.Text))
 			ui.Show(func() bool { return len(ruleProviderRows.Get()) == 0 }, func() {
 				ui.Text("没有规则提供者。").Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted))
@@ -112,7 +116,7 @@ func (a *App) providerTable(t *ui.Theme, rows func() []core.Provider, rules bool
 			}
 		})
 	table.RowHeight(34)
-	table.Style(s.Height(220))
+	table.Style(s.Grow(1), s.MinHeight(0))
 }
 
 func (a *App) refreshProviders() {

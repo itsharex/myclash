@@ -9,7 +9,7 @@ import (
 // 都从这里来，别各自拼一套。
 func Card(t *ui.Theme) ui.Element {
 	return ui.Column().Style(
-		s.Gap(8), s.Padding(14), s.Grow(1), s.Width(s.Fill),
+		s.Gap(8), s.Padding(14), s.Width(s.Fill),
 		s.Background(t.Surface), s.Radius(t.Radius+4),
 		s.BorderWidth(1), s.BorderColor(t.Border),
 		s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, 0.10)}),
