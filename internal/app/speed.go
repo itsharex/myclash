@@ -81,14 +81,22 @@ func (a *App) testGroupSpeed(group string) {
 		return
 	}
 	port := a.settings.Get().Core.MixedPort
-	proxies, err := client.Proxies(context.Background())
-	if err != nil {
-		a.setError(err)
-		return
-	}
-	members := proxies[group].All
+	gen := a.coreGen
 	go func() {
+		// 节点列表也在这里取：一千个节点时这一趟 HTTP 不能压在前台。
+		proxies, err := client.Proxies(context.Background())
+		if err != nil {
+			a.setError(err)
+			return
+		}
+		members := proxies[group].All
 		for _, member := range members {
+			a.mu.Lock()
+			stale := a.coreGen != gen
+			a.mu.Unlock()
+			if stale {
+				return
+			}
 			mbps, err := a.measureSpeed(client, group, member, port, speedURL)
 			if err != nil {
 				a.speedFailed(member)

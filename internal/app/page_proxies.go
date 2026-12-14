@@ -99,9 +99,15 @@ func (a *App) pageProxies() {
 			}).Label("切换展示方式").OnClick(func() { proxyView.Set(1 - proxyView.Peek()) })
 			ui.Button("定位当前").Label("定位当前节点").OnClick(func() { a.revealCurrentProxy() })
 			ui.Button("刷新").OnClick(func() { a.refreshProxies() })
+			ui.Checkbox(a.us.ProxyHideFailed, "隐藏不可用")
 			ui.Button("全部测延迟").OnClick(func() {
 				for _, group := range a.us.Groups.Peek() {
 					a.testGroupDelay(group)
+				}
+			})
+			ui.Button("一键测速").OnClick(func() {
+				if group := a.proxySelected().Group; group != "" {
+					a.testGroupSpeed(group)
 				}
 			})
 		})
@@ -388,6 +394,16 @@ func (a *App) proxyGroupDetail(t *ui.Theme, group string) {
 			return nil
 		}
 		all := append([]string(nil), proxy.All...)
+		if a.us.ProxyHideFailed.Get() {
+			// 只看还有希望的节点：延迟测出过错误(error)的不再占位置。
+			kept := all[:0]
+			for _, name := range all {
+				if _, failed := a.delayErrFor(name); !failed {
+					kept = append(kept, name)
+				}
+			}
+			all = kept
+		}
 		switch proxySort.Get() {
 		case 1: // 延迟
 			byDelay := func(name string) int {
@@ -430,7 +446,9 @@ func (a *App) proxyGroupDetail(t *ui.Theme, group string) {
 
 		// 两种展示随时切换：卡片网格（窗口越宽列越多）或紧凑列表行。
 		ui.Dynamic(func() {
-			if proxyView.Get() == 0 {
+			// 节点上千时必须虚拟滚动：卡片网格只用于小列表，超过 120 个自动
+			// 用 List（只建可见行），否则一次性建几千个卡片会卡死。
+			if proxyView.Get() == 0 && len(nodes()) <= 120 {
 				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
 					ui.Box().Style(s.Columns(s.RepeatAutoFill(s.Fr(1).Min(300))), s.Gap(10)).Children(func() {
 						ui.For(nodes, func(name string) string { return name }, func(name string) {

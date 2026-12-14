@@ -77,7 +77,9 @@ type State struct {
 	FontFactor  *ui.Signal[float32]
 
 	// 页内态。它们只在界面上存在，本来就属于 UI，不该留在 App 的互斥字段里。
-	ProxySearch      *ui.Signal[string]
+	ProxySearch *ui.Signal[string]
+	// ProxyHideFailed 隐藏测不出来的节点（默认开）：节点多时既省眼力也省渲染。
+	ProxyHideFailed  *ui.Signal[bool]
 	ProxyExpanded    *ui.Signal[map[string]bool]
 	ScrollProxyGroup *ui.Signal[string]
 	LogsPaused       *ui.Signal[bool]
@@ -143,6 +145,7 @@ func New() *State {
 		FontFactor:  ui.NewSignal(float32(1)),
 
 		ProxySearch:      ui.NewSignal(""),
+		ProxyHideFailed:  ui.NewSignal(true),
 		ProxyExpanded:    ui.NewSignalFunc(map[string]bool(nil), nil),
 		ScrollProxyGroup: ui.NewSignal(""),
 		LogsPaused:       ui.NewSignal(false),

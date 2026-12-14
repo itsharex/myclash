@@ -897,6 +897,13 @@ func (a *App) settingsData(t *ui.Theme) {
 	ui.Text("内存").Style(s.FontSize(func() float64 { return float64(a.fs(13)) }), s.FontWeight(s.Bold))
 	ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 		ui.Button("查看内存账单").OnClick(func() { a.us.MemReport.Set(a.memoryReport()) })
+		ui.Button("收缩内存").OnClick(func() {
+			// 手动归还空闲堆给系统：RSS 里 HeapSys 那部分会掉下来。
+			go func() {
+				a.trimMemory("手动", true)
+				a.updateUI(func() { a.us.MemReport.Set(a.memoryReport()) })
+			}()
+		})
 		ui.Button("导出内存报告").OnClick(func() {
 			go func() {
 				if err := a.exportMemoryReport(); err != nil {
