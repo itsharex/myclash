@@ -416,7 +416,7 @@ func (a *App) ready() {
 	}
 	a.win = mygo.NewWindow(opts)
 	// 视图只跑一次，所以第一次发布要在第一帧之前：否则首屏读到的全是零值。
-	a.publish()
+	a.publishAll()
 	// Task Scheduler is slow I/O; reconcile after the window exists so startup
 	// never waits for schtasks.
 	go a.reconcileLoginItem()

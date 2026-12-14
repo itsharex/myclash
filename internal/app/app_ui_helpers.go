@@ -6,6 +6,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
@@ -123,18 +124,37 @@ func (a *App) setBusyError(err error) {
 // publish 把应用状态写成界面信号。只在 UI 线程调用：窗口启动时一次，之后每次
 // invalidate 一次。视图只读这些信号，不读互斥字段。
 func (a *App) publish() {
-	a.us.Publish(a.state.View())
-	a.us.PublishSettings(a.settings.Get())
-	profiles := a.profiles.List()
-	if m, ok := a.profiles.CurrentMeta(); ok {
-		a.us.PublishProfiles(profiles, m.Name)
-	} else {
-		a.us.PublishProfiles(profiles, "")
+	now := time.Now()
+	// 分级发布：状态 200ms（人眼无感），设置/订阅/外壳 2s，连通性结果 250ms。
+	// 每次发布都会复制快照切片，频繁重建这些低频数据只是在喂 GC；内核（mihomo）
+	// 自己的分配才是大头，这里只能把应用侧的稳态分配压到最低。
+	if now.Sub(a.lastStatePublish) >= 200*time.Millisecond {
+		a.lastStatePublish = now
+		a.us.Publish(a.state.View())
+		a.publishPageState()
 	}
-	a.us.PublishShell(a.dark, a.cardOpacity(), a.fontFactor())
-	a.publishPageState()
+	if now.Sub(a.lastAuxPublish) >= 2*time.Second {
+		a.lastAuxPublish = now
+		a.us.PublishSettings(a.settings.Get())
+		profiles := a.profiles.List()
+		if m, ok := a.profiles.CurrentMeta(); ok {
+			a.us.PublishProfiles(profiles, m.Name)
+		} else {
+			a.us.PublishProfiles(profiles, "")
+		}
+		a.us.PublishShell(a.dark, a.cardOpacity(), a.fontFactor())
+	}
 	results, testing := a.siteSnapshot()
-	a.us.PublishSites(results, testing)
+	if testing || now.Sub(a.lastSitePublish) >= 250*time.Millisecond {
+		a.lastSitePublish = now
+		a.us.PublishSites(results, testing)
+	}
+}
+
+// publishAll 忽略限流，立刻发布全部状态：首帧和测试需要一份完整的初始值。
+func (a *App) publishAll() {
+	a.lastAuxPublish = time.Time{}
+	a.publish()
 }
 
 // invalidate 是状态变化的唯一出口：在 UI 线程发布一次，再让窗口重绘。一次

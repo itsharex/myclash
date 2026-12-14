@@ -260,6 +260,10 @@ type App struct {
 	lastTUNError    string
 	tunAdapterGen   int
 	tunDevicesCache *tunDeviceList
+	// 分级发布的时间戳：状态 / 低频数据 / 连通性结果。
+	lastStatePublish time.Time
+	lastAuxPublish   time.Time
+	lastSitePublish  time.Time
 	// tunLiveDevice is the adapter name this run actually created, which can
 	// differ from tunDevice when an override script replaces the tun block.
 	// Cleanup must target this name, or the real adapter is left behind and the

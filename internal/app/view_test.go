@@ -32,7 +32,7 @@ func newTestApp(t *testing.T) *App {
 		cancel:   func() {},
 	}
 	// 真窗口会在第一帧前发布一次；测试没有窗口，手动补这一下。
-	a.publish()
+	a.publishAll()
 	return a
 }
 
@@ -74,7 +74,7 @@ func TestViewOverviewWithProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.state.SetStarted(true)
-	a.publish()
+	a.publishAll()
 	tt := ui.NewTester(a.view, 1180, 760)
 	if !tt.HasText("当前配置") || !tt.HasText("启动内核") && !tt.HasText("停止内核") {
 		t.Fatalf("overview cards missing; texts=%q", tt.Texts())
