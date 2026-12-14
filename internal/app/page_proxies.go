@@ -290,7 +290,10 @@ func (a *App) activateProxyRow(r proxyRow) {
 	proxySel.Replace(r.key())
 	if r.Name == "" {
 		a.toggleProxyGroup(r.Group)
+		return
 	}
+	// 左栏点节点也直接切换：和右侧卡片一致。
+	a.selectProxy(r.Group, r.Name)
 }
 
 // toggleProxyGroup 改的是「展开」的键集合：a.us.ProxyExpanded 按键集合判断相
@@ -492,7 +495,10 @@ func (a *App) proxyNodeCard(t *ui.Theme, group, name string) {
 		}),
 		s.Hover(s.BorderColor(t.Accent)),
 		s.Cursor(s.CursorPointer),
-	).Children(func() {
+	).OnClick(func() {
+		// 点卡片就是切到这个节点：之前只有列表模式有 OnActivate，卡片点了没反应。
+		a.selectProxy(group, name)
+	}).Children(func() {
 		// 竖着排：名字占满整行并允许换行（长名字不会再被截成 "..."），
 		// 读数一行，按钮单独一行右对齐，谁的按钮也不会压到文字。
 		ui.Column().Style(s.Gap(6), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
