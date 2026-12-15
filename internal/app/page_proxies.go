@@ -452,7 +452,9 @@ func (a *App) proxyGroupDetail(t *ui.Theme, group string) {
 			// 节点上千时必须虚拟滚动：卡片网格只用于小列表，超过 120 个自动
 			// 用 List（只建可见行），否则一次性建几千个卡片会卡死。
 			if proxyView.Get() == 0 && len(nodes()) <= 120 {
-				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
+				// 必须同时有 Grow 和 Fill 高度：只有 Grow 时滚动容器会被内容撑开，
+				// 卡片超出面板就被裁掉，滚不动。
+				ui.ScrollView().Style(s.Grow(1), s.Height(s.Fill), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
 					ui.Box().Style(s.Columns(s.RepeatAutoFill(s.Fr(1).Min(300))), s.Gap(10)).Children(func() {
 						ui.For(nodes, func(name string) string { return name }, func(name string) {
 							a.proxyNodeCard(t, group, name)

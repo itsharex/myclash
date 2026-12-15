@@ -1,7 +1,7 @@
 {
   "name": "myclash",
   "identifier": "com.zcg.myclash",
-  "version": "0.16.12",
+  "version": "0.16.13",
   "out": "build",
   "windows": {
     "installerInclude": "packaging/myclash.nsh"

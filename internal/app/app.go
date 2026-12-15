@@ -411,6 +411,19 @@ func (a *App) topBar(t *ui.Theme, bar ui.Reader[ui.TitleBar]) {
 			ui.Show(func() bool { return a.us.Mode.Get() != "" }, func() {
 				ui.Badge(func() string { return modeLabel(a.us.Mode.Get()) })
 			})
+			meta := func(fn func() string) ui.Element {
+				return ui.Text(fn).Style(style.FontSize(a.fs(11)), style.TextColor(t.TextMuted), style.NoShrink(true))
+			}
+			// 窗口变窄时从尾巴开始裁：先保速度，再保连接数，内存最后。
+			ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Padding(0, 10),
+				style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
+				meta(func() string { return "↓ " + format.Rate(a.us.Down.Get()) })
+				meta(func() string { return "↑ " + format.Rate(a.us.Up.Get()) })
+				meta(func() string { return "连接 " + strconv.Itoa(len(a.us.Connections.Get())) })
+				ui.Show(func() bool { return formatMemory(a.us.Memory.Get()) != "" }, func() {
+					meta(func() string { return "内存 " + formatMemory(a.us.Memory.Get()) })
+				})
+			})
 			if platform.IsElevated() {
 				ui.Text("管理员").Style(style.FontSize(a.fs(11)), style.TextColor(t.Success))
 			}
@@ -488,27 +501,26 @@ func (a *App) pageContent(page string) {
 // statusBar is the window's bottom line: rates, connections, memory, mode and
 // the core version, each bound to a.us so a per-second change repaints a few
 // texts instead of the tree.
+// statusBar 是底部的消息条：只报"刚发生了什么"（错误优先，其次状态）。
+// 网速、连接数、内存这些常驻数字搬到了顶栏，不重复占地方。
 func (a *App) statusBar(t *ui.Theme) {
-	meta := func(fn func() string) ui.Element {
-		return ui.Text(fn).Style(style.FontSize(a.fs(11)), style.TextColor(t.TextMuted))
-	}
-	ui.Row().Style(
-		style.Height(30), style.Background(style.Transparent), style.Padding(0, 24),
-		style.Gap(14), style.Align(style.Center),
-		style.BorderColor(t.Border), style.BorderWidth(1, 0, 0, 0),
-	).Children(func() {
-		meta(func() string { return "↓ " + format.Rate(a.us.Down.Get()) })
-		meta(func() string { return "↑ " + format.Rate(a.us.Up.Get()) })
-		meta(func() string { return "连接 " + strconv.Itoa(len(a.us.Connections.Get())) })
-		ui.Show(func() bool { return formatMemory(a.us.Memory.Get()) != "" }, func() {
-			meta(func() string { return "内存 " + formatMemory(a.us.Memory.Get()) })
-		})
-		ui.Spacer()
-		ui.Show(func() bool { return a.us.Mode.Get() != "" }, func() {
-			meta(func() string { return modeLabel(a.us.Mode.Get()) })
-		})
-		ui.Show(func() bool { return a.us.Version.Get() != "" }, func() {
-			meta(func() string { return "内核 " + a.us.Version.Get() })
+	ui.Show(func() bool { return a.us.ErrMsg.Get() != "" || a.us.Status.Get() != "" }, func() {
+		ui.Row().Style(
+			style.Height(26), style.Background(style.Transparent), style.Padding(0, 24),
+			style.Gap(8), style.Align(style.Center),
+			style.BorderColor(t.Border), style.BorderWidth(1, 0, 0, 0),
+		).Children(func() {
+			ui.Text(func() string {
+				if msg := a.us.ErrMsg.Get(); msg != "" {
+					return msg
+				}
+				return a.us.Status.Get()
+			}).Style(style.FontSize(a.fs(11)), style.TextColor(func() style.Color {
+				if a.us.ErrMsg.Get() != "" {
+					return t.Danger
+				}
+				return t.TextMuted
+			}), style.SingleLine(true))
 		})
 	})
 }
