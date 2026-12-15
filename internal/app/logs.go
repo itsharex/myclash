@@ -205,6 +205,24 @@ func (a *App) writeLogFile(e core.LogEntry) {
 		a.logRateCount = 0
 		a.logDropped = 0
 	}
+	// 去重：内核有时把同一条日志发两遍，写两遍没有任何意义。
+	if e.Payload == a.lastLogPayload && now.Sub(a.lastLogAt) < time.Second {
+		a.logDropped++
+		return
+	}
+	a.lastLogPayload, a.lastLogAt = e.Payload, now
+	// 拨号失败密度是比探针更可靠的离线信号（TUN 下探针可能假成功）：
+	// 一秒内超过 120 条就判定离线，异步暂停日志流。
+	if isNetNoise(e.Payload) {
+		if a.noiseWinStart.IsZero() || now.Sub(a.noiseWinStart) >= time.Second {
+			a.noiseWinStart = now
+			a.noiseWinCount = 0
+		}
+		a.noiseWinCount++
+		if a.noiseWinCount > 120 && !a.offline.Load() {
+			go a.setOffline(true)
+		}
+	}
 	// 断网期间的拨号失败是噪音：确认离线就直接丢，不占限速额度也不写盘。
 	if a.offline.Load() && isNetNoise(e.Payload) {
 		a.logDropped++

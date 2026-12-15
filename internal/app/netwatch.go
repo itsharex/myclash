@@ -37,19 +37,35 @@ func (a *App) startNetWatch() {
 				return
 			case <-ticker.C:
 				online := probeOnline()
-				was := !a.offline.Swap(!online)
-				if online == was {
-					continue
-				}
 				if online {
-					a.writeLogFile(coreEntry("info", "网络已恢复，继续记录内核日志"))
-				} else {
-					a.writeLogFile(coreEntry("warning", "检测到断网：暂停写入拨号失败日志，恢复后自动继续"))
+					a.setOffline(false)
 				}
-				a.invalidate()
+				// 探针判定离线时才主动置位；判定在线不强行覆盖日志密度给出的判断
+				// （TUN 下探针可能"假成功"）。
 			}
 		}
 	}()
+}
+
+// setOffline 切换离线状态：进入离线时立刻取消日志流订阅——不订阅就没有解析、
+// 没有分配、没有写盘，这比任何限流都彻底。恢复时主循环会重新订阅。
+func (a *App) setOffline(offline bool) {
+	if a.offline.Swap(offline) == offline {
+		return
+	}
+	if offline {
+		a.logStreamMu.Lock()
+		stop := a.logStreamStop
+		a.logStreamStop = nil
+		a.logStreamMu.Unlock()
+		if stop != nil {
+			stop()
+		}
+		a.writeLogFile(coreEntry("warning", "检测到断网：已暂停内核日志流，恢复后自动继续"))
+	} else {
+		a.writeLogFile(coreEntry("info", "网络已恢复，重新订阅内核日志"))
+	}
+	a.invalidate()
 }
 
 // isNetNoise 判断一条内核日志是不是"断网期间的拨号噪音"。

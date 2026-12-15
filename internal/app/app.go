@@ -148,8 +148,17 @@ type App struct {
 	logFile  *os.File
 	logBuf   *bufio.Writer
 	logMu    sync.Mutex
-	// offline 由 startNetWatch 维护：断网期间丢弃拨号噪音日志。
+	// offline 由 startNetWatch 与拨号失败密度共同维护：断网期间暂停日志流。
 	offline atomic.Bool
+	// logStreamStop 取消当前的日志流订阅（断网时用）。
+	logStreamMu   sync.Mutex
+	logStreamStop context.CancelFunc
+	// 拨号失败密度：一秒内超过阈值就判定离线，不依赖探针。
+	noiseWinStart time.Time
+	noiseWinCount int
+	// 去重：上一次写入的 payload 与时间。
+	lastLogPayload string
+	lastLogAt      time.Time
 	// 落盘限速：每秒的窗口起点/计数/被折叠的条数。
 	logRateStart time.Time
 	logRateCount int

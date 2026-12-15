@@ -324,17 +324,19 @@ func (a *App) startStreams(client *core.Client) {
 			if ctx.Err() != nil {
 				return
 			}
-			// 断网时 mihomo 会为每个失败的拨号打一条日志。真正的解法不是限流，
-			// 而是**不订阅**：没有这个流，就没有解析、没有内存日志、没有写盘。
 			if a.offline.Load() {
 				select {
 				case <-ctx.Done():
 					return
-				case <-time.After(2 * time.Second):
+				case <-time.After(time.Second):
 				}
 				continue
 			}
-			err := client.Logs(ctx, level, func(e core.LogEntry) {
+			subCtx, stop := context.WithCancel(ctx)
+			a.logStreamMu.Lock()
+			a.logStreamStop = stop
+			a.logStreamMu.Unlock()
+			err := client.Logs(subCtx, level, func(e core.LogEntry) {
 				a.state.AppendLog(e)
 				a.writeLogFile(e)
 				if time.Since(last) > 150*time.Millisecond {
@@ -342,10 +344,16 @@ func (a *App) startStreams(client *core.Client) {
 					a.invalidate()
 				}
 			})
+			stop()
+			a.logStreamMu.Lock()
+			a.logStreamStop = nil
+			a.logStreamMu.Unlock()
 			if ctx.Err() != nil {
 				return
 			}
-			// 流断了：记一次，退避两秒再重订，避免核心异常时打成紧循环。
+			if a.offline.Load() {
+				continue
+			}
 			a.markCoreStreamBroken("日志流", err)
 			select {
 			case <-ctx.Done():
