@@ -183,7 +183,7 @@ func (a *App) applyLogCap(capBytes int64) {
 // 都直接 WriteString，等于每条一次系统调用：磁盘和 CPU 就是这么被打满的。
 // 这里给落盘设上限：每秒最多 logLinesPerSecond 条，超出的折叠成一条汇总，
 // 内存里的日志（给界面看）不受影响。
-const logLinesPerSecond = 200
+const logLinesPerSecond = 50
 
 func (a *App) writeLogFile(e core.LogEntry) {
 	now := time.Now()
@@ -515,7 +515,7 @@ func (a *App) flushLogFile() {
 }
 
 func (a *App) logFlusher() {
-	t := time.NewTicker(500 * time.Millisecond)
+	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {
 		select {
