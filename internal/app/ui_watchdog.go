@@ -14,7 +14,9 @@ const (
 	uiHangThreshold = 8 * time.Second
 	// One dump per freeze is enough; a permanent deadlock must not fill the
 	// disk with the same 100 goroutine stacks.
-	uiHangDumpEvery = 60 * time.Second
+	// 一份堆栈就有几百 KB：60 秒一份在长时间卡顿时会把磁盘写满，也让
+	// hang.log 自己变成 IO 负担。十分钟一份足够定位问题。
+	uiHangDumpEvery = 10 * time.Minute
 )
 
 // watchUIHang writes every goroutine stack to logs/hang.log when the view
@@ -67,7 +69,12 @@ func (a *App) dumpGoroutines(hung time.Duration) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "hang.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	path := filepath.Join(dir, "hang.log")
+	// 只留最近的记录：文件超过 4MB 就先清空，避免无限追加。
+	if fi, err := os.Stat(path); err == nil && fi.Size() > 4<<20 {
+		_ = os.Remove(path)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
 	}

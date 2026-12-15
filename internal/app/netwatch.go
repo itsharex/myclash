@@ -28,7 +28,8 @@ func probeOnline() bool {
 // startNetWatch 每 15 秒探测一次；状态变化时只记一条日志（不写重复噪音）。
 func (a *App) startNetWatch() {
 	go func() {
-		ticker := time.NewTicker(15 * time.Second)
+		// 5 秒一次：断网要尽快知道，否则那几秒里内核日志仍会涌进来。
+		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {
