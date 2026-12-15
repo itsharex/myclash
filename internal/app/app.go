@@ -413,7 +413,8 @@ func (a *App) topBar(t *ui.Theme, bar ui.Reader[ui.TitleBar]) {
 			})
 			// 管理员和"运行中/规则"是同一类身份标识，放在一起；常驻指标靠右。
 			if platform.IsElevated() {
-				ui.Text("管理员").Style(style.FontSize(a.fs(11)), style.TextColor(t.Success))
+				// 和"运行中/规则"同一层级的信息，用同样的灰，不用绿色抢戏。
+				ui.Text("管理员").Style(style.FontSize(a.fs(11)), style.TextColor(t.TextMuted))
 			}
 			ui.Spacer()
 			meta := func(fn func() string) ui.Element {

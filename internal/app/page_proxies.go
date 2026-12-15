@@ -358,11 +358,10 @@ func (a *App) revealCurrentProxy() {
 func (a *App) proxyDetail(t *ui.Theme) {
 	ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Padding(14), s.Gap(10),
 		s.Radius(t.Radius), s.Background(t.Surface), s.BorderWidth(1), s.BorderColor(t.Border)).Children(func() {
-		ui.Dynamic(func() {
-			// 右栏永远展示"组 + 组里所有节点卡片"：点节点也回到它所在的组，
-			// 不做第二层详情，省得点来点去看不到全貌。
-			r := a.proxySelected()
-			a.proxyGroupDetail(t, r.Group)
+		// 只在"组"变化时重建：以前这里用 Dynamic，而它每秒读一次测速/延迟心跳，
+		// 等于每秒重建整个滚动容器，滚动位置被重置到顶部（你看到的"回弹"）。
+		ui.DynamicOn(func() string { return a.proxySelected().Group }, func(group string) {
+			a.proxyGroupDetail(t, group)
 		})
 	})
 }
@@ -370,7 +369,6 @@ func (a *App) proxyDetail(t *ui.Theme) {
 // proxySelected 是详情栏要看的那一行：焦点优先，没有焦点时取选中集合里的第一
 // 个键。
 func (a *App) proxySelected() proxyRow {
-	livePulse.Get()
 	if key := proxyFocus.Get(); key != "" {
 		return proxyRowOf(key)
 	}
@@ -448,21 +446,18 @@ func (a *App) proxyGroupDetail(t *ui.Theme, group string) {
 		}).Style(s.FontSize(a.fs(11)), s.TextColor(t.TextMuted), s.SingleLine(true))
 
 		// 两种展示随时切换：卡片网格（窗口越宽列越多）或紧凑列表行。
-		ui.Dynamic(func() {
-			// 节点上千时必须虚拟滚动：卡片网格只用于小列表，超过 120 个自动
-			// 用 List（只建可见行），否则一次性建几千个卡片会卡死。
-			if proxyView.Get() == 0 && len(nodes()) <= 120 {
-				// 必须同时有 Grow 和 Fill 高度：只有 Grow 时滚动容器会被内容撑开，
-				// 卡片超出面板就被裁掉，滚不动。
-				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-					ui.Box().Style(s.Columns(s.RepeatAutoFill(s.Fr(1).Min(300))), s.Gap(10)).Children(func() {
-						ui.For(nodes, func(name string) string { return name }, func(name string) {
-							a.proxyNodeCard(t, group, name)
-						})
+		// 用 Show 切换两种视图：条件不变就不会重建，滚动位置得以保留。
+		ui.Show(func() bool { return proxyView.Get() == 0 && len(nodes()) <= 120 }, func() {
+			// 必须同时有 Grow 和 Fill 高度：只有 Grow 时滚动容器会被内容撑开，
+			// 卡片超出面板就被裁掉，滚不动。
+			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+				ui.Box().Style(s.Columns(s.RepeatAutoFill(s.Fr(1).Min(300))), s.Gap(10)).Children(func() {
+					ui.For(nodes, func(name string) string { return name }, func(name string) {
+						a.proxyNodeCard(t, group, name)
 					})
 				})
-				return
-			}
+			})
+		}, func() {
 			list := ui.List(nodes, func(name string) string { return name }, func(name string, r ui.ListRow) {
 				a.proxyNodeCard(t, group, name)
 			})
