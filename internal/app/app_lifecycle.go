@@ -434,6 +434,8 @@ func (a *App) ready() {
 	traceStartup(a.dataDir, "window-created")
 	go a.watchUIHang()
 	go a.watchIdleMemory()
+	go a.startNetWatch()
+	go a.logFlusher()
 	a.win.OnClose(func(e *mygo.CloseEvent) {
 		if a.forceQuit.Load() {
 			return

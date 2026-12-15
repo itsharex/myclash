@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"context"
 	"net/http"
 	"os"
@@ -143,10 +144,17 @@ type App struct {
 	trimPending atomic.Bool
 	// quitting is set once the quit sequence has started, so finishShutdown can
 	// tell a real quit (supervised cleanup) from a restart preparation.
-	quitting  atomic.Bool
-	logFile   *os.File
-	logMu     sync.Mutex
-	logWorkMu sync.Mutex
+	quitting atomic.Bool
+	logFile  *os.File
+	logBuf   *bufio.Writer
+	logMu    sync.Mutex
+	// offline 由 startNetWatch 维护：断网期间丢弃拨号噪音日志。
+	offline atomic.Bool
+	// 落盘限速：每秒的窗口起点/计数/被折叠的条数。
+	logRateStart time.Time
+	logRateCount int
+	logDropped   int
+	logWorkMu    sync.Mutex
 	// logBytes tracks how much this process has written since the file was
 	// opened or last cleared, so the size cap can be enforced without an
 	// os.Stat syscall on every single log line.

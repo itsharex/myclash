@@ -179,18 +179,52 @@ func (a *App) applyLogCap(capBytes int64) {
 
 // writeLogFile appends one event. Disk writes are best effort: the live view
 // must keep working even when the file cannot be opened or the disk is full.
+// 断网时 mihomo 会把每个失败的拨号都打成日志（每秒成百上千条）。以前每一条
+// 都直接 WriteString，等于每条一次系统调用：磁盘和 CPU 就是这么被打满的。
+// 这里给落盘设上限：每秒最多 logLinesPerSecond 条，超出的折叠成一条汇总，
+// 内存里的日志（给界面看）不受影响。
+const logLinesPerSecond = 200
+
 func (a *App) writeLogFile(e core.LogEntry) {
-	line := fmt.Sprintf("%s\t%s\t%s\n", time.Now().Format(time.RFC3339), e.Type, e.Payload)
+	now := time.Now()
+	line := fmt.Sprintf("%s\t%s\t%s\n", now.Format(time.RFC3339), e.Type, e.Payload)
 
 	a.logMu.Lock()
 	defer a.logMu.Unlock()
+	if a.logRateStart.IsZero() || now.Sub(a.logRateStart) >= time.Second {
+		if a.logDropped > 0 {
+			summary := fmt.Sprintf("%s\twarning\t[日志] 过去一秒另有 %d 条被省略（限速 %d 条/秒）\n",
+				now.Format(time.RFC3339), a.logDropped, logLinesPerSecond)
+			if a.logFile != nil {
+				if _, err := a.logFile.WriteString(summary); err == nil {
+					a.logBytes += int64(len(summary))
+				}
+			}
+		}
+		a.logRateStart = now
+		a.logRateCount = 0
+		a.logDropped = 0
+	}
+	// 断网期间的拨号失败是噪音：确认离线就直接丢，不占限速额度也不写盘。
+	if a.offline.Load() && isNetNoise(e.Payload) {
+		a.logDropped++
+		return
+	}
+	a.logRateCount++
+	if a.logRateCount > logLinesPerSecond {
+		a.logDropped++
+		return
+	}
 	if a.logFile == nil {
 		if len(a.logPending) < logPendingMax {
 			a.logPending = append(a.logPending, e)
 		}
 		return
 	}
-	if _, err := a.logFile.WriteString(line); err != nil {
+	if a.logBuf == nil {
+		a.logBuf = bufio.NewWriterSize(a.logFile, 64<<10)
+	}
+	if _, err := a.logBuf.WriteString(line); err != nil {
 		// Stop retrying on every log line: a permission error or a full disk
 		// would otherwise turn the hot path into a syscall storm. The in-memory
 		// log still shows what happened.
@@ -276,6 +310,10 @@ func (a *App) clearLogs() {
 
 func (a *App) closeLogFile() {
 	a.logMu.Lock()
+	if a.logBuf != nil {
+		_ = a.logBuf.Flush()
+		a.logBuf = nil
+	}
 	if a.logFile != nil {
 		_ = a.logFile.Close()
 		a.logFile = nil
@@ -446,4 +484,28 @@ func enforceLogSize(path string, maxBytes int64) error {
 		return nil
 	}
 	return os.Truncate(path, 0)
+}
+
+// flushLogFile 把缓冲里的日志落盘。批量刷盘是省硬盘的关键：每行一次
+// WriteString 会在断网风暴时变成每秒成百上千次系统调用。
+func (a *App) flushLogFile() {
+	a.logMu.Lock()
+	if a.logBuf != nil {
+		_ = a.logBuf.Flush()
+	}
+	a.logMu.Unlock()
+}
+
+func (a *App) logFlusher() {
+	t := time.NewTicker(500 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-a.ctx.Done():
+			a.flushLogFile()
+			return
+		case <-t.C:
+			a.flushLogFile()
+		}
+	}
 }
