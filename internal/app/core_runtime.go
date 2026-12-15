@@ -254,7 +254,7 @@ func (a *App) adoptCore(gen int, host core.Host, client *core.Client) bool {
 	a.host = host
 	a.client = client
 	a.phase = coreRunning
-	a.brokenStreams = 0
+	a.streamsDown = nil
 	a.busy = false
 	a.status = "内核已启动"
 	a.errMsg = ""

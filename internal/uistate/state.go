@@ -47,10 +47,11 @@ type State struct {
 	SiteTesting *ui.Signal[bool]
 
 	// —— 编辑与重命名：界面显隐由它们驱动 ——
-	EditorUID  *ui.Signal[string]
-	RenameOpen *ui.Signal[bool]
-	RenameUID  *ui.Signal[string]
-	RenameText *ui.Signal[string]
+	EditorUID    *ui.Signal[string]
+	OverrideMode *ui.Signal[int]
+	RenameOpen   *ui.Signal[bool]
+	RenameUID    *ui.Signal[string]
+	RenameText   *ui.Signal[string]
 
 	// —— 内存账单（手动刷新）——
 	MemReport *ui.Signal[string]
@@ -108,29 +109,30 @@ func New() *State {
 
 		Up:      ui.NewSignal(int64(0)),
 		Down:    ui.NewSignal(int64(0)),
-		History: ui.NewSignalFunc([]core.RateSample(nil), nil),
+		History: ui.NewSignalFunc([]core.RateSample(nil), sameSlice[core.RateSample]),
 
-		Proxies: ui.NewSignalFunc(map[string]core.Proxy(nil), nil),
-		Groups:  ui.NewSignalFunc([]string(nil), nil),
-		Rules:   ui.NewSignalFunc([]core.Rule(nil), nil),
+		Proxies: ui.NewSignalFunc(map[string]core.Proxy(nil), sameProxyMap),
+		Groups:  ui.NewSignalFunc([]string(nil), sameSlice[string]),
+		Rules:   ui.NewSignalFunc([]core.Rule(nil), sameSlice[core.Rule]),
 
-		Connections: ui.NewSignalFunc([]core.Connection(nil), nil),
+		Connections: ui.NewSignalFunc([]core.Connection(nil), sameSlice[core.Connection]),
 		ConnUp:      ui.NewSignal(int64(0)),
 		ConnDown:    ui.NewSignal(int64(0)),
 
-		Logs: ui.NewSignalFunc([]core.LogEntry(nil), nil),
+		Logs: ui.NewSignalFunc([]core.LogEntry(nil), sameSlice[core.LogEntry]),
 
-		SiteResults: ui.NewSignalFunc([]SiteResult(nil), nil),
+		SiteResults: ui.NewSignalFunc([]SiteResult(nil), sameSliceFn[SiteResult]),
 		SiteTesting: ui.NewSignal(false),
 
 		EditorUID:      ui.NewSignal(""),
+		OverrideMode:   ui.NewSignal(0),
 		RenameOpen:     ui.NewSignal(false),
 		RenameUID:      ui.NewSignal(""),
 		RenameText:     ui.NewSignal(""),
 		MemReport:      ui.NewSignal(""),
 		SyncState:      ui.NewSignalFunc(map[string]string(nil), nil),
 		Settings:       ui.NewSignalFunc(settings.Settings{}, nil),
-		Profiles:       ui.NewSignalFunc([]config.Profile(nil), nil),
+		Profiles:       ui.NewSignalFunc([]config.Profile(nil), sameSlice[config.Profile]),
 		CurrentProfile: ui.NewSignal(""),
 
 		Page:    ui.NewSignal("overview"),
@@ -235,4 +237,35 @@ func (s *State) SetSync(uid, state string) {
 		next[uid] = state
 	}
 	s.SyncState.Set(next)
+}
+
+// sameSlice 用底层数组指针判断"还是同一份数据"：state.View() 在数据没变时共享
+// 同一份切片，所以这个比较既准确又 O(1)。之前用 nil（每次都通知）会让界面每秒
+// 重建所有列表，样式表/节点数组因此持续增长——pprof 里 56% 的堆就是它。
+func sameSlice[T any](a, b []T) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return true
+	}
+	return &a[0] == &b[0]
+}
+
+func sameSliceFn[T any](a, b []SiteResult) bool { return sameSlice(a, b) }
+
+// sameProxyMap 逐项比较：代理数量不多（几十个），每秒一次的成本可以忽略。
+func sameProxyMap(a, b map[string]core.Proxy) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		other, ok := b[k]
+		// Proxy 含 []string，不可比较；用它对外可见的字段做指纹即可。
+		if !ok || other.Name != v.Name || other.Now != v.Now || other.Type != v.Type ||
+			len(other.All) != len(v.All) {
+			return false
+		}
+	}
+	return true
 }

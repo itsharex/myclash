@@ -73,7 +73,9 @@ type App struct {
 	coreGen int
 	// brokenStreams counts the REST streams that have disconnected for the
 	// current core; three means the core is not serving anything any more.
-	brokenStreams int
+	// streamsDown 记录当前哪些流断了：按名字跟踪，恢复一个就少一个，
+	// 不会像计数器那样把历史失败累计成永久降级。
+	streamsDown map[string]bool
 	// tunGuardRestarts counts automatic TUN rebuilds for the current session.
 	// It lives on the App because restartCore changes coreGen, and a
 	// guard-local counter reset with every restart, defeating the cap.

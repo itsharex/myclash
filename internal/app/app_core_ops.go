@@ -282,39 +282,64 @@ func (a *App) startStreams(client *core.Client) {
 
 	a.goSafe("流量流", func() {
 		last := time.Now()
-		err := client.Traffic(ctx, func(up, down int64) {
-			now := time.Now()
-			dt := now.Sub(last)
-			last = now
-			a.state.SetTraffic(up, down, dt)
-			a.recordTraffic(up, down)
-			a.paintTraffic()
-		})
-		if err != nil && ctx.Err() == nil {
+		for {
+			if ctx.Err() != nil {
+				return
+			}
+			err := client.Traffic(ctx, func(up, down int64) {
+				a.markCoreStreamOK("流量流")
+				now := time.Now()
+				dt := now.Sub(last)
+				last = now
+				a.state.SetTraffic(up, down, dt)
+				a.recordTraffic(up, down)
+				a.paintTraffic()
+			})
+			if ctx.Err() != nil {
+				return
+			}
+			// 流断了必须重连：以前这里直接返回，界面会一直"运行中"但数据冻结。
 			a.markCoreStreamBroken("流量流", err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
 		}
 	})
 
 	a.goSafe("连接流", func() {
 		var lastHidden time.Time
-		err := client.Connections(ctx, func(v core.Connections) {
-			// The connections page only needs fast updates while it is on
-			// screen. When another page is visible, fall back to a slow
-			// refresh: the snapshot stays current for the overview counts
-			// and the tray without allocating at the old 800ms cadence.
-			if !a.onPage("connections") {
-				if time.Since(lastHidden) < 3*time.Second {
-					return
-				}
-				lastHidden = time.Now()
+		for {
+			if ctx.Err() != nil {
+				return
 			}
-			a.trackConnRates(v.Connections)
-			a.state.SetConnections(v)
-			a.bumpConnListVersion()
-			a.paintConnections()
-		})
-		if err != nil && ctx.Err() == nil {
+			err := client.Connections(ctx, func(v core.Connections) {
+				a.markCoreStreamOK("连接流")
+				// The connections page only needs fast updates while it is on
+				// screen. When another page is visible, fall back to a slow
+				// refresh: the snapshot stays current for the overview counts
+				// and the tray without allocating at the old 800ms cadence.
+				if !a.onPage("connections") {
+					if time.Since(lastHidden) < 3*time.Second {
+						return
+					}
+					lastHidden = time.Now()
+				}
+				a.trackConnRates(v.Connections)
+				a.state.SetConnections(v)
+				a.bumpConnListVersion()
+				a.paintConnections()
+			})
+			if ctx.Err() != nil {
+				return
+			}
 			a.markCoreStreamBroken("连接流", err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
 		}
 	})
 
@@ -337,6 +362,7 @@ func (a *App) startStreams(client *core.Client) {
 			a.logStreamStop = stop
 			a.logStreamMu.Unlock()
 			err := client.Logs(subCtx, level, func(e core.LogEntry) {
+				a.markCoreStreamOK("日志流")
 				a.state.AppendLog(e)
 				a.writeLogFile(e)
 				if time.Since(last) > 150*time.Millisecond {

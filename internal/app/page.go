@@ -215,8 +215,14 @@ func (a *App) overview(t *ui.Theme) {
 						if !ok {
 							return
 						}
-						a.proxyExpanded[group] = true
-						a.scrollProxyGroup = group
+						// 展开状态写信号；裸 map 与后台清理并发写会直接 fatal。
+						next := make(map[string]bool, len(a.us.ProxyExpanded.Peek())+1)
+						for name := range a.us.ProxyExpanded.Peek() {
+							next[name] = true
+						}
+						next[group] = true
+						a.us.ProxyExpanded.Set(next)
+						proxyFocus.Set(group)
 						a.setPage("proxies")
 					})
 				})
@@ -1230,29 +1236,29 @@ func (a *App) pageOverride() {
 			a.overrideScriptUID = "global"
 		}
 
-		mode := ui.NewSignal(a.overrideMode)
-		ui.Effect(func() { a.overrideMode = mode.Get() })
-		ui.Segmented(mode, "YAML 合并", "JavaScript")
+		// 用界面信号驱动：以前写的是普通字段，切换后界面不重建，
+		// 才会出现"要反复切几次才显示"。
+		ui.Segmented(a.us.OverrideMode, "YAML 合并", "JavaScript")
 
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Textf("当前配置：%s", current.Name).
 				Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 			ui.Text(func() string {
-				if a.overrideMode == 1 {
+				if a.us.OverrideMode.Peek() == 1 {
 					return "脚本对所有订阅生效；每个订阅的独立脚本会在此基础上继续执行"
 				}
 				return "YAML 覆写只对当前订阅生效"
 			}).Style(s.FontSize(func() float64 { return float64(a.fs(11)) }), s.TextColor(t.TextMuted))
 			ui.Spacer()
 			ui.Button("保存并重载").Style(s.Background(t.Accent), s.TextColor(t.AccentText)).OnClick(func() {
-				if a.overrideMode == 1 {
+				if a.us.OverrideMode.Peek() == 1 {
 					a.saveScriptOverride()
 					return
 				}
 				a.saveOverride()
 			})
 			ui.Button("清空").OnClick(func() {
-				if a.overrideMode == 1 {
+				if a.us.OverrideMode.Peek() == 1 {
 					a.overrideScript.Buffer.Set("")
 					a.saveScriptOverride()
 					return
@@ -1266,11 +1272,12 @@ func (a *App) pageOverride() {
 		ui.Column().Style(
 			s.Height(520), s.Background(t.Surface), s.Radius(8), s.Padding(10), s.Overflow(s.Clip),
 		).Children(func() {
-			view := a.override
-			if a.overrideMode == 1 {
-				view = a.overrideScript
-			}
-			editor.View(view).Style(s.Width(s.Fill), s.Height(s.Fill))
+			ui.Show(func() bool { return a.us.OverrideMode.Get() == 0 }, func() {
+				editor.View(a.override).Style(s.Width(s.Fill), s.Height(s.Fill))
+			})
+			ui.Show(func() bool { return a.us.OverrideMode.Get() == 1 }, func() {
+				editor.View(a.overrideScript).Style(s.Width(s.Fill), s.Height(s.Fill))
+			})
 		})
 	})
 }

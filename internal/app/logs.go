@@ -247,6 +247,7 @@ func (a *App) writeLogFile(e core.LogEntry) {
 		// would otherwise turn the hot path into a syscall storm. The in-memory
 		// log still shows what happened.
 		a.logWriteErr = err
+		a.dropLogBuffer()
 		_ = a.logFile.Close()
 		a.logFile = nil
 		return
@@ -271,8 +272,12 @@ func (a *App) clearLogLocked(marker string) {
 	if a.logFile == nil {
 		return
 	}
+	// 清空前把缓冲丢掉：否则缓冲里那些旧行会在 Truncate 之后被刷回去，
+	// 表现为「清空了又冒出来」。
+	a.dropLogBuffer()
 	if err := a.logFile.Truncate(0); err != nil {
 		path := a.logPath
+		a.dropLogBuffer()
 		_ = a.logFile.Close()
 		a.logFile = nil
 		if path == "" {
@@ -297,6 +302,7 @@ func (a *App) clearLogLocked(marker string) {
 		// A file whose position cannot be reset must not keep receiving writes
 		// at the old offset; disable disk logging rather than grow a hole.
 		a.logWriteErr = err
+		a.dropLogBuffer()
 		_ = a.logFile.Close()
 		a.logFile = nil
 		return
@@ -333,6 +339,7 @@ func (a *App) closeLogFile() {
 		a.logBuf = nil
 	}
 	if a.logFile != nil {
+		a.dropLogBuffer()
 		_ = a.logFile.Close()
 		a.logFile = nil
 	}
@@ -363,6 +370,7 @@ func (a *App) cleanupLogs() {
 
 	a.logMu.Lock()
 	if a.logFile != nil {
+		a.dropLogBuffer()
 		_ = a.logFile.Close()
 		a.logFile = nil
 	}
@@ -528,3 +536,6 @@ func (a *App) logFlusher() {
 		}
 	}
 }
+
+// dropLogBuffer 丢弃尚未落盘的缓冲（清空、轮转、关闭时用）。
+func (a *App) dropLogBuffer() { a.logBuf = nil }

@@ -128,7 +128,10 @@ func (a *App) publish() {
 	// 分级发布：状态 200ms（人眼无感），设置/订阅/外壳 2s，连通性结果 250ms。
 	// 每次发布都会复制快照切片，频繁重建这些低频数据只是在喂 GC；内核（mihomo）
 	// 自己的分配才是大头，这里只能把应用侧的稳态分配压到最低。
-	if now.Sub(a.lastStatePublish) >= 200*time.Millisecond {
+	// 内核的流量/连接采样本身就是 1 秒一次；以前 200ms 发布一次，等于每秒
+	// 把 Proxies/Groups/... 这些集合信号无条件唤醒 5 次（nil 相等 = 每次都通知），
+	// 于是概览的卡片和按钮每秒被销毁重建 5 次——点击丢、GC 涨，都是它。
+	if now.Sub(a.lastStatePublish) >= time.Second {
 		a.lastStatePublish = now
 		a.us.Publish(a.state.View())
 		a.publishPageState()

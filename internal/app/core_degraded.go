@@ -26,8 +26,16 @@ func (a *App) markCoreStreamBroken(name string, err error) {
 		a.mu.Unlock()
 		return
 	}
-	a.brokenStreams++
-	if a.brokenStreams < 3 {
+	if a.streamsDown == nil {
+		a.streamsDown = map[string]bool{}
+	}
+	if a.streamsDown[name] {
+		// 同一个流反复失败只记一次，别把日志刷爆。
+		a.mu.Unlock()
+		return
+	}
+	a.streamsDown[name] = true
+	if len(a.streamsDown) < 3 {
 		a.mu.Unlock()
 		a.writeLogFile(coreEntry("warning", fmt.Sprintf("%s 断开: %v", name, err)))
 		return
@@ -42,10 +50,29 @@ func (a *App) markCoreStreamBroken(name string, err error) {
 	a.invalidate()
 }
 
-// clearStreamBreaks resets the counter when the core is (re)adopted.
+// markCoreStreamOK 记录某个流已恢复；三条都回来才算解除降级。
+func (a *App) markCoreStreamOK(name string) {
+	a.mu.Lock()
+	if a.streamsDown != nil {
+		delete(a.streamsDown, name)
+	}
+	recovered := len(a.streamsDown) == 0 && a.phase == coreDegraded
+	if recovered {
+		a.phase = coreRunning
+		a.status = "内核已恢复"
+		a.errMsg = ""
+	}
+	a.mu.Unlock()
+	if recovered {
+		a.state.SetStarted(true)
+		a.invalidate()
+	}
+}
+
+// clearStreamBreaks resets the map when the core is (re)adopted.
 func (a *App) clearStreamBreaks() {
 	a.mu.Lock()
-	a.brokenStreams = 0
+	a.streamsDown = nil
 	a.mu.Unlock()
 }
 
