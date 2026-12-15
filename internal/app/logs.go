@@ -515,7 +515,8 @@ func (a *App) flushLogFile() {
 }
 
 func (a *App) logFlusher() {
-	t := time.NewTicker(time.Second)
+	// 两秒刷一次盘：64KB 缓冲通常攒不到一半，系统调用更少，磨损更小。
+	t := time.NewTicker(2 * time.Second)
 	defer t.Stop()
 	for {
 		select {

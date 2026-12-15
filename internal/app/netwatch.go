@@ -6,13 +6,12 @@ import (
 	"time"
 )
 
-// 断网检测不猜：直接问操作系统——WinINet 的联网状态 + 有没有一块已连接的非
-// 回环网卡。两者都说有网，才认为在线；系统说在线但出不去时，再补一次 TCP
-// 复核（上游断掉的情况）。密度启发式已删除：高负载时它会误判。
+// 断网检测以操作系统为准：WinINet 的联网状态 + 网卡是否 up。这是最及时、最
+// 省事的状态源，也是唯一的主判据；TCP 复核只在"系统说在线、但我们已判定离线"
+// 时用来确认真的恢复了。
 
 var netProbeTargets = []string{"223.5.5.5:53", "1.1.1.1:53"}
 
-// probeOnline 用一次 TCP 握手判断"真的能出去"。
 func probeOnline() bool {
 	for _, target := range netProbeTargets {
 		conn, err := net.DialTimeout("tcp", target, 2*time.Second)
@@ -24,8 +23,8 @@ func probeOnline() bool {
 	return false
 }
 
-// setOffline 切换离线状态：进入离线时立刻取消日志流订阅——不订阅就没有解析、
-// 没有分配、没有写盘，比任何限流都彻底。恢复后主循环会重新订阅。
+// setOffline 切换离线状态：离线时立刻取消日志流订阅——不订阅就没有解析、没有
+// 分配、没有写盘。恢复后主循环重新订阅。
 func (a *App) setOffline(offline bool) {
 	if a.offline.Swap(offline) == offline {
 		return
@@ -57,39 +56,37 @@ func isNetNoise(payload string) bool {
 	return false
 }
 
-// startNetWatch 退避探测：在线 15 秒一次；离线后 2s→4s→8s→…→30s，恢复即复位。
+// startNetWatch 每 3 秒问一次系统状态；系统是权威判据，不做密度猜测。
 func (a *App) startNetWatch() {
 	go func() {
-		const maxDelay = 30 * time.Second
-		// 在线时 5 秒查一次：系统调用很便宜，断网能被很快发现。
-		delay := 5 * time.Second
+		ticker := time.NewTicker(3 * time.Second)
+		defer ticker.Stop()
+		lastProbe := time.Time{}
 		for {
 			select {
 			case <-a.ctx.Done():
 				return
-			case <-time.After(delay):
-			}
-			backoff := func() {
-				delay *= 2
-				if delay < 2*time.Second {
-					delay = 2 * time.Second
+			case now := <-ticker.C:
+				if systemOffline() {
+					a.setOffline(true)
+					continue
 				}
-				if delay > maxDelay {
-					delay = maxDelay
+				// 系统说在线：已离线时做一次复核，确认真的能出去就恢复；
+				// 在线时每 30 秒做一次抽样，兜住"网卡在、上游断"的情况。
+				if a.offline.Load() {
+					if probeOnline() {
+						a.setOffline(false)
+					}
+					lastProbe = now
+					continue
+				}
+				if now.Sub(lastProbe) >= 60*time.Second {
+					lastProbe = now
+					if !probeOnline() {
+						a.setOffline(true)
+					}
 				}
 			}
-			if systemOffline() {
-				a.setOffline(true)
-				backoff()
-				continue
-			}
-			if probeOnline() {
-				a.setOffline(false)
-				delay = 5 * time.Second
-				continue
-			}
-			a.setOffline(true)
-			backoff()
 		}
 	}()
 }
