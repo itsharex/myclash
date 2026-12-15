@@ -454,7 +454,7 @@ func (a *App) proxyGroupDetail(t *ui.Theme, group string) {
 			if proxyView.Get() == 0 && len(nodes()) <= 120 {
 				// 必须同时有 Grow 和 Fill 高度：只有 Grow 时滚动容器会被内容撑开，
 				// 卡片超出面板就被裁掉，滚不动。
-				ui.ScrollView().Style(s.Grow(1), s.Height(s.Fill), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() {
+				ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 					ui.Box().Style(s.Columns(s.RepeatAutoFill(s.Fr(1).Min(300))), s.Gap(10)).Children(func() {
 						ui.For(nodes, func(name string) string { return name }, func(name string) {
 							a.proxyNodeCard(t, group, name)

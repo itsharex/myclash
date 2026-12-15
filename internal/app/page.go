@@ -316,7 +316,7 @@ func (a *App) pageProfiles() {
 	t := a.theme()
 	// 订阅一多卡片就超出窗口：这一页自己滚动（有界容器 + 明确的 ScrollView），
 	// 不依赖外层的滚动宿主，高度才是确定的。
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.Clip)).Children(func() {
+	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Show(func() bool { return a.us.EditorUID.Get() != "" },
 			func() { a.pageProfileEditor() },
 			func() { a.profilesBody(t) },

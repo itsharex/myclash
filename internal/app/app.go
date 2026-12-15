@@ -411,6 +411,11 @@ func (a *App) topBar(t *ui.Theme, bar ui.Reader[ui.TitleBar]) {
 			ui.Show(func() bool { return a.us.Mode.Get() != "" }, func() {
 				ui.Badge(func() string { return modeLabel(a.us.Mode.Get()) })
 			})
+			// 管理员和"运行中/规则"是同一类身份标识，放在一起；常驻指标靠右。
+			if platform.IsElevated() {
+				ui.Text("管理员").Style(style.FontSize(a.fs(11)), style.TextColor(t.Success))
+			}
+			ui.Spacer()
 			meta := func(fn func() string) ui.Element {
 				return ui.Text(fn).Style(style.FontSize(a.fs(11)), style.TextColor(t.TextMuted), style.NoShrink(true))
 			}
@@ -424,9 +429,6 @@ func (a *App) topBar(t *ui.Theme, bar ui.Reader[ui.TitleBar]) {
 					meta(func() string { return "内存 " + formatMemory(a.us.Memory.Get()) })
 				})
 			})
-			if platform.IsElevated() {
-				ui.Text("管理员").Style(style.FontSize(a.fs(11)), style.TextColor(t.Success))
-			}
 		})
 	})
 }
@@ -444,8 +446,10 @@ func (a *App) page(page string) {
 		})
 		return
 	}
-	ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0),
-		style.Background(style.Transparent), style.Overflow(style.Clip),
+	// 注意：ScrollView 的基样式就是 Overflow(Scroll)，这里再写 Overflow(Clip)
+	// 会把它自己的滚动能力覆盖掉——那就是之前"怎么都滚不动"的原因。
+	ui.ScrollView().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0),
+		style.Background(style.Transparent),
 		style.Gap(gap), style.Padding(pad)).Children(func() {
 		a.pageContent(page)
 	})
